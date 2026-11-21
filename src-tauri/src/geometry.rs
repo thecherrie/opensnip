@@ -106,6 +106,7 @@ pub fn css_selection_to_crop(
 }
 
 /// Clamp an arbitrary crop request to the frame bounds.
+#[allow(dead_code)] // kept for the editor (later phase)
 pub fn clamp_crop(c: CropRect, image_width: u32, image_height: u32) -> Option<CropRect> {
     let x = c.x.min(image_width);
     let y = c.y.min(image_height);

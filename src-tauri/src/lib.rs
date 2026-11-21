@@ -1,7 +1,6 @@
-#[allow(dead_code)] // TODO(phase b): region overlay uses the rest of these
 mod capture;
-#[allow(dead_code)] // TODO(phase b)
 mod geometry;
+mod overlay;
 #[allow(dead_code)] // TODO(phase e): onboarding uses open_screen_capture_settings
 mod permissions;
 mod settings;
@@ -25,10 +24,8 @@ pub(crate) fn dispatch(app: &AppHandle, action: HotkeyAction) {
     let app = app.clone();
     std::thread::spawn(move || {
         let result = match action {
-            // TODO(phase b): region overlay. Until then region == fullscreen.
-            HotkeyAction::CaptureRegion | HotkeyAction::CaptureFullscreen => {
-                capture_fullscreen_to_clipboard(&app)
-            }
+            HotkeyAction::CaptureRegion => overlay::start(&app),
+            HotkeyAction::CaptureFullscreen => capture_fullscreen_to_clipboard(&app),
         };
         if let Err(e) = result {
             log::error!("capture failed: {e}");
@@ -67,6 +64,15 @@ pub fn run() {
         .plugin(settings::shortcut_plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(HotkeyMap::default())
+        .manage(overlay::Session::default())
+        .register_asynchronous_uri_scheme_protocol("shot", |ctx, req, responder| {
+            overlay::serve_frame(ctx.app_handle(), req, responder)
+        })
+        .invoke_handler(tauri::generate_handler![
+            overlay::overlay_ready,
+            overlay::overlay_commit,
+            overlay::overlay_cancel,
+        ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
