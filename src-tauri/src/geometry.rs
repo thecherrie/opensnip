@@ -120,6 +120,35 @@ pub fn clamp_crop(c: CropRect, image_width: u32, image_height: u32) -> Option<Cr
     })
 }
 
+/// Space the editor window needs around the image: toolbar plus padding.
+pub const EDITOR_CHROME_W: f64 = 48.0;
+pub const EDITOR_CHROME_H: f64 = 52.0 + 48.0;
+pub const EDITOR_MIN_W: f64 = 600.0;
+pub const EDITOR_MIN_H: f64 = 360.0;
+/// The editor never covers more than this fraction of its monitor.
+const EDITOR_MAX_FRACTION: f64 = 0.85;
+
+/// Logical (point) size for the editor window: big enough to show the image
+/// at 1:1 when it fits, capped to most of the monitor, and never smaller than
+/// what the toolbar needs. `scale` is the image's pixels per point.
+pub fn editor_window_size(
+    image_width: u32,
+    image_height: u32,
+    scale: f64,
+    monitor_width: f64,
+    monitor_height: f64,
+) -> (f64, f64) {
+    let scale = if scale > 0.0 { scale } else { 1.0 };
+    let want_w = image_width as f64 / scale + EDITOR_CHROME_W;
+    let want_h = image_height as f64 / scale + EDITOR_CHROME_H;
+    let max_w = (monitor_width * EDITOR_MAX_FRACTION).max(EDITOR_MIN_W);
+    let max_h = (monitor_height * EDITOR_MAX_FRACTION).max(EDITOR_MIN_H);
+    (
+        want_w.clamp(EDITOR_MIN_W, max_w).round(),
+        want_h.clamp(EDITOR_MIN_H, max_h).round(),
+    )
+}
+
 fn order(a: f64, b: f64) -> (f64, f64) {
     if a <= b { (a, b) } else { (b, a) }
 }
@@ -231,6 +260,25 @@ mod tests {
             css_selection_to_crop(rf(5.0, 5.0, 1.0, 1.0), 0.0, 100.0, 100, 100),
             None
         );
+    }
+
+    #[test]
+    fn editor_fits_small_image_at_one_to_one() {
+        // 400x300 points of a 2x capture: shown 1:1, toolbar too narrow -> min width.
+        let (w, h) = editor_window_size(800, 600, 2.0, 1512.0, 982.0);
+        assert_eq!((w, h), (EDITOR_MIN_W.max(400.0 + EDITOR_CHROME_W), 300.0 + EDITOR_CHROME_H));
+    }
+
+    #[test]
+    fn editor_caps_fullscreen_capture_to_monitor() {
+        let (w, h) = editor_window_size(3024, 1964, 2.0, 1512.0, 982.0);
+        assert_eq!((w, h), ((1512.0f64 * 0.85).round(), (982.0f64 * 0.85).round()));
+    }
+
+    #[test]
+    fn editor_tolerates_zero_scale() {
+        let (w, _) = editor_window_size(700, 10, 0.0, 1920.0, 1080.0);
+        assert_eq!(w, 700.0 + EDITOR_CHROME_W);
     }
 
     #[test]

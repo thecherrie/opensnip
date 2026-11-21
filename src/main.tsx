@@ -6,6 +6,7 @@ import "./styles.css";
 // lazy-loaded so each window only parses the code it needs.
 const views: Record<string, React.LazyExoticComponent<() => React.JSX.Element>> = {
   overlay: lazy(() => import("./views/Overlay")),
+  editor: lazy(() => import("./views/Editor")),
 };
 
 function View() {

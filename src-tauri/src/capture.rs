@@ -24,6 +24,26 @@ pub struct MonitorShot {
     pub image: RgbaImage,
 }
 
+impl MonitorShot {
+    pub fn pixels_per_point(&self) -> f64 {
+        pixels_per_point(self.image.width(), &self.monitor)
+    }
+}
+
+/// Captured pixels per point (logical pixel) for a full frame of `monitor`.
+///
+/// On macOS xcap's bounds are points, so the ratio of frame width to bounds
+/// width is exact for any display scaling; elsewhere bounds are already
+/// pixels, so use the OS scale factor.
+pub fn pixels_per_point(frame_width: u32, monitor: &MonitorInfo) -> f64 {
+    let s = if cfg!(target_os = "macos") && monitor.bounds.width > 0 {
+        frame_width as f64 / monitor.bounds.width as f64
+    } else {
+        monitor.scale_factor as f64
+    };
+    if s.is_finite() && s > 0.0 { s } else { 1.0 }
+}
+
 fn info(m: &Monitor) -> Result<MonitorInfo, String> {
     let e = |e: xcap::XCapError| e.to_string();
     Ok(MonitorInfo {

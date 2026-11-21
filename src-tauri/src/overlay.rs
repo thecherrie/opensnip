@@ -1,6 +1,6 @@
 //! Region capture: freeze every monitor, show one borderless overlay window
 //! per monitor displaying its frozen frame, let the user drag a marquee, then
-//! crop that frame and copy it to the clipboard.
+//! crop that frame and open it in the annotation editor.
 //!
 //! Flow:
 //! 1. [`start`] captures all monitors and stores the frames in [`Session`].
@@ -16,9 +16,7 @@ use std::time::Duration;
 
 use image::RgbaImage;
 use serde::Deserialize;
-use tauri::http::{Request, Response, StatusCode, header};
-use tauri::{AppHandle, Manager, UriSchemeResponder, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
-use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri::{AppHandle, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::capture::{self, MonitorShot};
 use crate::geometry::{self, RectF, RectI};
@@ -31,6 +29,7 @@ const READY_FALLBACK: Duration = Duration::from_millis(1500);
 struct Frame {
     image: RgbaImage,
     bounds: RectI,
+    pixels_per_point: f64,
 }
 
 /// The in-progress region capture, if any. Frames are keyed by monitor id.
@@ -83,12 +82,15 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
     *session.0.lock().unwrap() = Some(
         shots
             .into_iter()
-            .map(|MonitorShot { monitor, image }| {
+            .map(|shot| {
+                let pixels_per_point = shot.pixels_per_point();
+                let MonitorShot { monitor, image } = shot;
                 (
                     monitor.id,
                     Frame {
                         image,
                         bounds: monitor.bounds,
+                        pixels_per_point,
                     },
                 )
             })
@@ -184,34 +186,16 @@ fn close_all(app: &AppHandle) {
     *app.state::<Session>().0.lock().unwrap() = None;
 }
 
-/// Serves `shot://localhost/<monitor id>` as the raw RGBA bytes of that
-/// monitor's frozen frame. Raw pixels skip a PNG encode of a 5K frame.
-pub fn serve_frame(app: &AppHandle, req: Request<Vec<u8>>, responder: UriSchemeResponder) {
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let id: Option<u32> = req.uri().path().trim_start_matches('/').parse().ok();
-        let bytes = id.and_then(|id| {
-            let s = app.state::<Session>();
-            let guard = s.0.lock().unwrap();
-            guard
-                .as_ref()
-                .and_then(|m| m.get(&id))
-                .map(|f| f.image.as_raw().clone())
-        });
-        let res = match bytes {
-            Some(b) => Response::builder()
-                .header(header::CONTENT_TYPE, "application/octet-stream")
-                // Windows serves this from http://shot.localhost, a different
-                // origin from the page.
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .body(b),
-            None => Response::builder()
-                .status(StatusCode::NOT_FOUND)
-                .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-                .body(Vec::new()),
-        };
-        responder.respond(res.unwrap());
-    });
+/// Raw RGBA bytes of the frozen frame for `shot://localhost/<monitor id>`.
+/// Raw pixels skip a PNG encode of a 5K frame.
+pub fn frame_bytes(app: &AppHandle, path: &str) -> Option<Vec<u8>> {
+    let id: u32 = path.parse().ok()?;
+    let s = app.state::<Session>();
+    let guard = s.0.lock().unwrap();
+    guard
+        .as_ref()
+        .and_then(|m| m.get(&id))
+        .map(|f| f.image.as_raw().clone())
 }
 
 /// Called by an overlay once its frame is painted.
@@ -234,7 +218,7 @@ pub struct Selection {
     css_height: f64,
 }
 
-/// Crop the overlay's frame to the selection and copy it to the clipboard.
+/// Crop the overlay's frame to the selection and open it in the editor.
 #[tauri::command]
 pub async fn overlay_commit(
     app: AppHandle,
@@ -249,7 +233,7 @@ pub async fn overlay_commit(
         .unwrap()
         .as_mut()
         .and_then(|m| m.remove(&id));
-    // Hide the overlays straight away; the crop and clipboard write follow.
+    // Hide the overlays straight away; the crop and editor follow.
     close_all(&app);
     let frame = frame.ok_or("no frame for this overlay")?;
 
@@ -263,17 +247,13 @@ pub async fn overlay_commit(
     .ok_or("empty selection")?;
     let cropped =
         image::imageops::crop_imm(&frame.image, crop.x, crop.y, crop.width, crop.height).to_image();
-    let img = tauri::image::Image::new_owned(cropped.into_raw(), crop.width, crop.height);
-    app.clipboard()
-        .write_image(&img)
-        .map_err(|e| e.to_string())?;
     log::info!(
-        "copied {}x{} region from monitor {id} at {:?} to clipboard",
+        "captured {}x{} region from monitor {id} at {:?}",
         crop.width,
         crop.height,
         frame.bounds
     );
-    Ok(())
+    crate::editor::open(&app, cropped, frame.bounds, frame.pixels_per_point)
 }
 
 #[tauri::command]
@@ -282,7 +262,7 @@ pub async fn overlay_cancel(app: AppHandle) {
 }
 
 #[cfg(target_os = "macos")]
-mod macos {
+pub(crate) mod macos {
     use objc2::MainThreadMarker;
     use objc2_app_kit::{NSApplication, NSScreenSaverWindowLevel, NSWindow, NSWindowCollectionBehavior};
     use tauri::WebviewWindow;

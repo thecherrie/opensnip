@@ -1,4 +1,5 @@
 mod capture;
+mod editor;
 mod geometry;
 mod overlay;
 #[allow(dead_code)] // TODO(phase e): onboarding uses open_screen_capture_settings
@@ -6,8 +7,8 @@ mod permissions;
 mod settings;
 mod tray;
 
-use tauri::{AppHandle, RunEvent};
-use tauri_plugin_clipboard_manager::ClipboardExt;
+use tauri::http::{Request, Response, StatusCode, header};
+use tauri::{AppHandle, RunEvent, UriSchemeResponder};
 
 use settings::{HotkeyAction, HotkeyMap, Settings};
 
@@ -25,7 +26,7 @@ pub(crate) fn dispatch(app: &AppHandle, action: HotkeyAction) {
     std::thread::spawn(move || {
         let result = match action {
             HotkeyAction::CaptureRegion => overlay::start(&app),
-            HotkeyAction::CaptureFullscreen => capture_fullscreen_to_clipboard(&app),
+            HotkeyAction::CaptureFullscreen => capture_fullscreen(&app),
         };
         if let Err(e) = result {
             log::error!("capture failed: {e}");
@@ -33,15 +34,35 @@ pub(crate) fn dispatch(app: &AppHandle, action: HotkeyAction) {
     });
 }
 
-fn capture_fullscreen_to_clipboard(app: &AppHandle) -> Result<(), String> {
+fn capture_fullscreen(app: &AppHandle) -> Result<(), String> {
     let shot = capture::capture_monitor_under_cursor(app)?;
-    let (w, h) = shot.image.dimensions();
-    let img = tauri::image::Image::new_owned(shot.image.into_raw(), w, h);
-    app.clipboard()
-        .write_image(&img)
-        .map_err(|e| e.to_string())?;
-    log::info!("copied {w}x{h} screenshot to clipboard");
-    Ok(())
+    let scale = shot.pixels_per_point();
+    editor::open(app, shot.image, shot.monitor.bounds, scale)
+}
+
+/// Serves captured frames as raw RGBA: `shot://localhost/<monitor id>` for
+/// region overlays and `shot://localhost/editor-<n>` for editor windows.
+fn serve_frame(app: &AppHandle, req: Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let path = req.uri().path().trim_start_matches('/');
+        let bytes = if editor::is_editor_path(path) {
+            editor::frame_bytes(&app, path)
+        } else {
+            overlay::frame_bytes(&app, path)
+        };
+        let res = Response::builder()
+            // Windows serves this from http://shot.localhost, a different
+            // origin from the page.
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*");
+        let res = match bytes {
+            Some(b) => res
+                .header(header::CONTENT_TYPE, "application/octet-stream")
+                .body(b),
+            None => res.status(StatusCode::NOT_FOUND).body(Vec::new()),
+        };
+        responder.respond(res.unwrap());
+    });
 }
 
 pub(crate) fn open_settings(_app: &AppHandle) {
@@ -63,15 +84,21 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(settings::shortcut_plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
+        .plugin(tauri_plugin_dialog::init())
         .manage(HotkeyMap::default())
         .manage(overlay::Session::default())
+        .manage(editor::Editors::default())
         .register_asynchronous_uri_scheme_protocol("shot", |ctx, req, responder| {
-            overlay::serve_frame(ctx.app_handle(), req, responder)
+            serve_frame(ctx.app_handle(), req, responder)
         })
         .invoke_handler(tauri::generate_handler![
             overlay::overlay_ready,
             overlay::overlay_commit,
             overlay::overlay_cancel,
+            editor::editor_ready,
+            editor::editor_copy,
+            editor::editor_save,
+            editor::editor_close,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
