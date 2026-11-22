@@ -164,6 +164,10 @@ export default function Editor() {
       const shape = shapeFromDrag(d.tool, d.start, end, style);
       if (!isDegenerate(shape, MIN_DRAG_PX / scale)) {
         dispatch({ type: "commit", shapes: [...history.present, shape] });
+        // Hand straight over to the select tool with the new shape selected,
+        // so its handles are ready for adjusting.
+        setTool("select");
+        setSelectedId(shape.id);
       }
     };
     window.addEventListener("pointermove", update);
