@@ -10,6 +10,7 @@ import {
   isDegenerate,
   shapeFromDrag,
   translate,
+  type BoxShape,
   type DrawTool,
   type LineShape,
   type Point,
@@ -17,6 +18,16 @@ import {
   type Tool,
 } from "../editor/shapes";
 import { Toolbar, COLORS, SIZES } from "../editor/Toolbar";
+import {
+  isCovered,
+  linesIn,
+  padRect,
+  rectFrom,
+  wordAt,
+  wordsIn,
+  type OcrLine,
+  type Rect as Box,
+} from "../editor/redact";
 
 const params = new URLSearchParams(window.location.search);
 const frameId = params.get("id") ?? "";
@@ -30,11 +41,28 @@ const PAD = 24;
 /** Drags shorter than this many screen px are treated as clicks. */
 const MIN_DRAG_PX = 4;
 
+/** Redaction blocks are always solid black when created. */
+const REDACT_COLOR = "#000000";
+/** Screen px of slack when clicking a word. */
+const WORD_HIT_PX = 3;
+
 const isMac = navigator.userAgent.includes("Mac");
 let nextId = 0;
 const newId = () => `s${++nextId}`;
 
 type Drag = { tool: DrawTool; start: Point };
+type Ocr = { state: "loading" | "ready" | "error"; lines: OcrLine[] };
+
+/** What to tell the user about OCR when they pick the redact tool. */
+const ocrNote = (ocr: Ocr): string | null => {
+  if (ocr.state === "loading") return "Finding text…";
+  if (ocr.state === "error") return "Text recognition unavailable — drag to cover an area";
+  if (!ocr.lines.length) return "No text found — drag to cover an area";
+  return null;
+};
+
+const sameBoxes = (a: Box[], b: Box[]) =>
+  a.length === b.length && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.w === b[i].w && r.h === b[i].h);
 
 export default function Editor() {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -58,6 +86,12 @@ export default function Editor() {
   const [status, setStatus] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const readySent = useRef(false);
+  const [ocr, setOcr] = useState<Ocr>({ state: "loading", lines: [] });
+  const ocrStarted = useRef(false);
+  /** Blocks the redact tool would add at the pointer (image px), for preview. */
+  const [redactPreview, setRedactPreview] = useState<Box[]>([]);
+  const [marquee, setMarquee] = useState<Box | null>(null);
+  const redacting = useRef(false);
 
   const strokeWidth = SIZES[size].points * dpr;
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
@@ -107,6 +141,19 @@ export default function Editor() {
     requestAnimationFrame(() => invoke("editor_ready").catch(console.error));
   }, [base, scale]);
 
+  // Find the text in the frame up front, so the redact tool is ready when
+  // the user picks it. Runs on a Rust background thread.
+  useEffect(() => {
+    if (!base || ocrStarted.current) return;
+    ocrStarted.current = true;
+    invoke<OcrLine[]>("editor_ocr")
+      .then((lines) => setOcr({ state: "ready", lines }))
+      .catch((e) => {
+        console.warn("OCR failed:", e);
+        setOcr({ state: "error", lines: [] });
+      });
+  }, [base]);
+
   // Attach the resize handles to the selected box.
   useEffect(() => {
     const tr = trRef.current;
@@ -136,6 +183,7 @@ export default function Editor() {
 
   const onStagePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
     if (e.evt.button !== 0 || busy) return;
+    if (tool === "redact") return startRedact(e.evt);
     if (tool === "select") {
       if (e.target.name() === "base" || e.target === e.target.getStage()) setSelectedId(null);
       return;
@@ -175,12 +223,78 @@ export default function Editor() {
     window.addEventListener("pointercancel", finish);
   };
 
+  // Redaction --------------------------------------------------------------
+
+  /**
+   * The blocks a click at `a` (or a drag from `a` to `b`) would add: padded
+   * word boxes (whole lines with ⌥), minus text that is already hidden. A drag
+   * over no text covers the dragged area itself, so OCR misses can still be
+   * hidden by hand.
+   */
+  const redactTargets = (a: Point, b: Point | null, wholeLine: boolean): Box[] => {
+    let found: Box[];
+    if (!b) {
+      const hit = wordAt(ocr.lines, a.x, a.y, WORD_HIT_PX / scale);
+      found = hit ? [wholeLine ? hit.line : hit.word] : [];
+    } else {
+      const area = rectFrom(a, b);
+      found = wholeLine ? linesIn(ocr.lines, area) : wordsIn(ocr.lines, area);
+      if (!found.length) {
+        // No text under a thin sliver: ignore it rather than add a hairline.
+        const min = MIN_DRAG_PX / scale;
+        return area.w >= min && area.h >= min ? [area] : [];
+      }
+    }
+    const blocks = shapes.filter((s) => s.kind === "redact");
+    return found.map((r) => padRect(r, 2 * dpr, imgW, imgH)).filter((r) => !isCovered(r, blocks as Box[]));
+  };
+
+  const startRedact = (down: PointerEvent) => {
+    setSelectedId(null);
+    const start = toImage(down.clientX, down.clientY);
+    const isClick = (p: Point) => Math.hypot(p.x - start.x, p.y - start.y) < MIN_DRAG_PX / scale;
+    redacting.current = true;
+    const update = (ev: PointerEvent) => {
+      const end = toImage(ev.clientX, ev.clientY);
+      const click = isClick(end);
+      setMarquee(click ? null : rectFrom(start, end));
+      setRedactPreview(redactTargets(start, click ? null : end, ev.altKey));
+    };
+    const finish = (ev: PointerEvent) => {
+      window.removeEventListener("pointermove", update);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+      redacting.current = false;
+      setMarquee(null);
+      setRedactPreview([]);
+      if (ev.type === "pointercancel") return;
+      const end = toImage(ev.clientX, ev.clientY);
+      const rects = redactTargets(start, isClick(end) ? null : end, ev.altKey);
+      if (!rects.length) return;
+      const added: BoxShape[] = rects.map((r) => ({ ...r, id: newId(), kind: "redact", color: REDACT_COLOR, width: 0 }));
+      // Stay in the redact tool: people usually hide several things in a row.
+      commit([...shapes, ...added]);
+    };
+    window.addEventListener("pointermove", update);
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+  };
+
+  /** Hover preview: highlight the word a click would hide. */
+  const onStageMouseMove = (e: Konva.KonvaEventObject<MouseEvent>) => {
+    if (tool !== "redact" || redacting.current || busy) return;
+    const p = toImage(e.evt.clientX, e.evt.clientY);
+    const next = redactTargets(p, null, e.evt.altKey);
+    if (!sameBoxes(next, redactPreview)) setRedactPreview(next);
+    setCursor(next.length ? "pointer" : "crosshair");
+  };
+
   // Selected-shape edits ---------------------------------------------------
 
   const onDragEnd = (s: Shape) => (e: Konva.KonvaEventObject<DragEvent>) => {
     const node = e.target;
     setDraggingId(null);
-    if (s.kind === "rect") return replace({ ...s, x: node.x(), y: node.y() });
+    if (s.kind === "rect" || s.kind === "redact") return replace({ ...s, x: node.x(), y: node.y() });
     if (s.kind === "ellipse") return replace({ ...s, x: node.x() - s.w / 2, y: node.y() - s.h / 2 });
     const [dx, dy] = [node.x(), node.y()];
     node.position({ x: 0, y: 0 }); // react-konva won't reset an unchanged prop
@@ -192,7 +306,7 @@ export default function Editor() {
     const node = e.target;
     const [sx, sy] = [node.scaleX(), node.scaleY()];
     node.scale({ x: 1, y: 1 });
-    if (s.kind === "rect") {
+    if (s.kind === "rect" || s.kind === "redact") {
       replace({ ...s, x: node.x(), y: node.y(), w: node.width() * sx, h: node.height() * sy });
     } else {
       const el = node as Konva.Ellipse;
@@ -213,6 +327,7 @@ export default function Editor() {
   const pickTool = (t: Tool) => {
     setTool(t);
     if (t !== "select") setSelectedId(null);
+    if (t !== "redact") setRedactPreview([]);
   };
   const deleteSelected = () => {
     if (!selected) return;
@@ -276,13 +391,13 @@ export default function Editor() {
       }
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "Escape") {
-        if (drag.current) return;
+        if (drag.current || redacting.current) return;
         if (selectedId) setSelectedId(null);
         else close();
       } else if (e.key === "Backspace" || e.key === "Delete") {
         deleteSelected();
       } else {
-        const t = ({ v: "select", a: "arrow", l: "line", r: "rect", o: "ellipse" } as const)[k as "v"];
+        const t = ({ v: "select", a: "arrow", l: "line", r: "rect", o: "ellipse", x: "redact" } as const)[k as "v"];
         if (t) pickTool(t);
         else if (k >= "1" && k <= String(COLORS.length)) pickColor(COLORS[Number(k) - 1].value);
         else return;
@@ -328,6 +443,8 @@ export default function Editor() {
     switch (s.kind) {
       case "rect":
         return <Rect {...common} x={s.x} y={s.y} width={s.w} height={s.h} lineJoin="round" />;
+      case "redact":
+        return <Rect {...common} stroke={undefined} strokeWidth={0} fill={s.color} x={s.x} y={s.y} width={s.w} height={s.h} />;
       case "ellipse":
         return <Ellipse {...common} x={s.x + s.w / 2} y={s.y + s.h / 2} radiusX={s.w / 2} radiusY={s.h / 2} />;
       case "line":
@@ -389,7 +506,7 @@ export default function Editor() {
         onDelete={deleteSelected}
         zoom={scale * dpr}
         busy={busy}
-        status={status}
+        status={status ?? (tool === "redact" ? ocrNote(ocr) : null)}
         onCopy={() => output("editor_copy")}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
@@ -405,12 +522,16 @@ export default function Editor() {
             scaleY={scale}
             style={{ cursor: tool === "select" ? "default" : "crosshair" }}
             onPointerDown={onStagePointerDown}
+            onMouseMove={onStageMouseMove}
+            onMouseLeave={() => setRedactPreview([])}
           >
             <Layer>
               <KImage name="base" image={base} width={imgW} height={imgH} />
             </Layer>
             <Layer>
-              {shapes.map((s) => renderShape(s, true))}
+              {/* Redactions sit on the image, beneath every other annotation. */}
+              {shapes.filter((s) => s.kind === "redact").map((s) => renderShape(s, true))}
+              {shapes.filter((s) => s.kind !== "redact").map((s) => renderShape(s, true))}
               {draft && renderShape(draft, false)}
             </Layer>
             <Layer ref={uiLayerRef}>
@@ -427,6 +548,14 @@ export default function Editor() {
                 boundBoxFunc={(oldBox, box) => (box.width < 4 || box.height < 4 ? oldBox : box)}
               />
               {handles}
+              {redactPreview.map((r, i) => (
+                <Rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
+                  fill="rgba(10, 132, 255, 0.28)" stroke="#0a84ff" strokeWidth={1 / scale} />
+              ))}
+              {marquee && (
+                <Rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} listening={false}
+                  stroke="#0a84ff" strokeWidth={1 / scale} dash={[4 / scale, 3 / scale]} />
+              )}
             </Layer>
           </Stage>
         )}

@@ -139,7 +139,7 @@ fn open_window(
 ) -> Result<(), String> {
     let url = format!("index.html?view=overlay&monitor={id}&w={img_w}&h={img_h}&focus={focus}");
     let window = WebviewWindowBuilder::new(app, label(id), WebviewUrl::App(url.into()))
-        .title("Screenshotter Overlay")
+        .title("OpenSnip Overlay")
         .visible(false)
         .decorations(false)
         .resizable(false)

@@ -1,6 +1,7 @@
 mod capture;
 mod editor;
 mod geometry;
+mod ocr;
 mod overlay;
 #[allow(dead_code)] // TODO(phase e): onboarding uses open_screen_capture_settings
 mod permissions;
@@ -74,9 +75,9 @@ pub(crate) fn open_settings(_app: &AppHandle) {
 pub fn run() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(
         if cfg!(debug_assertions) {
-            "screenshotter_app_lib=debug"
+            "opensnip_app_lib=debug"
         } else {
-            "screenshotter_app_lib=info"
+            "opensnip_app_lib=info"
         },
     ))
     .init();
@@ -96,6 +97,7 @@ pub fn run() {
             overlay::overlay_commit,
             overlay::overlay_cancel,
             editor::editor_ready,
+            editor::editor_ocr,
             editor::editor_copy,
             editor::editor_save,
             editor::editor_close,

@@ -31,6 +31,12 @@ const TOOLS: { tool: Tool; label: string; key: string; icon: ReactNode }[] = [
   { tool: "line", label: "Line", key: "L", icon: icon(<path d="M4 16L16 4" />) },
   { tool: "rect", label: "Rectangle", key: "R", icon: icon(<rect x="3.5" y="5" width="13" height="10" rx="1.5" />) },
   { tool: "ellipse", label: "Ellipse", key: "O", icon: icon(<ellipse cx="10" cy="10" rx="7" ry="5.5" />) },
+  {
+    tool: "redact",
+    label: "Redact text — click a word, drag across text, ⌥-click for the whole line",
+    key: "X",
+    icon: icon(<><path d="M3 4.5h10M3 15.5h7" /><rect x="3" y="7.5" width="14" height="5" rx="1" fill="currentColor" stroke="none" /></>),
+  },
 ];
 
 type Props = {

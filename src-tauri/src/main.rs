@@ -2,5 +2,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    screenshotter_app_lib::run()
+    opensnip_app_lib::run()
 }

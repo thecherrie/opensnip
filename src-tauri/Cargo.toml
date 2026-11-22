@@ -1,8 +1,8 @@
 [package]
-name = "screenshotter"
+name = "opensnip"
 version = "0.1.0"
 description = "Fast, free screenshot tool with quick annotation"
-authors = ["Screenshotter contributors"]
+authors = ["OpenSnip contributors"]
 edition = "2024"
 license = "MIT"
 
@@ -12,7 +12,7 @@ license = "MIT"
 # The `_lib` suffix may seem redundant but it is necessary
 # to make the lib name unique and wouldn't conflict with the bin name.
 # This seems to be only an issue on Windows, see https://github.com/rust-lang/cargo/issues/8519
-name = "screenshotter_app_lib"
+name = "opensnip_app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -45,4 +45,8 @@ strip = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSEvent", "NSWindow", "NSResponder", "NSApplication", "NSScreen", "NSGraphics", "NSRunningApplication"] }
 objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSGeometry", "NSArray", "NSDictionary", "NSError", "NSRange", "NSString"] }
+# Text recognition (OCR) for click-to-redact; see src/ocr.rs.
+objc2-vision = { version = "0.3", default-features = false, features = ["std", "VNRequest", "VNRequestHandler", "VNRecognizeTextRequest", "VNObservation", "VNTypes", "objc2-core-foundation", "objc2-core-graphics"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGImage", "CGDataProvider", "CGColorSpace"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFData", "CFCGTypes"] }

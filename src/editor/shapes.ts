@@ -1,23 +1,25 @@
 // Annotation model for the editor. All coordinates are image pixels, so the
 // drawing is independent of how large the window shows it.
 
-export type Tool = "select" | "arrow" | "line" | "rect" | "ellipse";
+export type Tool = "select" | "arrow" | "line" | "rect" | "ellipse" | "redact";
 export type DrawTool = Exclude<Tool, "select">;
 
 type Base = { id: string; color: string; width: number };
-export type BoxShape = Base & { kind: "rect" | "ellipse"; x: number; y: number; w: number; h: number };
+/** `redact` is an opaque block filled with `color`, drawn beneath annotations. */
+export type BoxShape = Base & { kind: "rect" | "ellipse" | "redact"; x: number; y: number; w: number; h: number };
 export type LineShape = Base & { kind: "arrow" | "line"; points: [number, number, number, number] };
 export type Shape = BoxShape | LineShape;
 
 export type Point = { x: number; y: number };
 
-export const isBox = (s: Shape): s is BoxShape => s.kind === "rect" || s.kind === "ellipse";
+const isBoxKind = (k: Shape["kind"]): k is BoxShape["kind"] => k === "rect" || k === "ellipse" || k === "redact";
+export const isBox = (s: Shape): s is BoxShape => isBoxKind(s.kind);
 
 /** Snap the drag vector to 45° steps (lines) or a square (boxes). */
 export function constrain(kind: DrawTool, a: Point, b: Point): Point {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
-  if (kind === "rect" || kind === "ellipse") {
+  if (isBoxKind(kind)) {
     const side = Math.max(Math.abs(dx), Math.abs(dy));
     return { x: a.x + Math.sign(dx || 1) * side, y: a.y + Math.sign(dy || 1) * side };
   }
@@ -34,7 +36,7 @@ export function shapeFromDrag(
   b: Point,
   style: { id: string; color: string; width: number },
 ): Shape {
-  if (kind === "rect" || kind === "ellipse") {
+  if (isBoxKind(kind)) {
     return {
       ...style,
       kind,

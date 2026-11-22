@@ -6,7 +6,8 @@
 //!    opens a hidden window (`?view=editor`).
 //! 2. The editor fetches the raw RGBA frame from `shot://localhost/<label>`
 //!    (see [`frame_bytes`]), paints it and calls [`editor_ready`].
-//! 3. The frontend flattens image + annotations and sends the RGBA pixels as a
+//! 3. For the redact tool it calls [`editor_ocr`] to find the text in the frame.
+//! 4. The frontend flattens image + annotations and sends the RGBA pixels as a
 //!    raw IPC body to [`editor_copy`] or [`editor_save`].
 //!
 //! On macOS the app normally has no Dock icon. While any editor is open it
@@ -26,6 +27,7 @@ use tauri_plugin_clipboard_manager::ClipboardExt;
 use tauri_plugin_dialog::DialogExt;
 
 use crate::geometry::{self, RectI};
+use crate::ocr::{self, OcrLine};
 
 const LABEL_PREFIX: &str = "editor-";
 /// Show the window anyway if the frontend never reports ready.
@@ -243,6 +245,21 @@ fn default_file_name() -> String {
 pub async fn editor_ready(window: WebviewWindow) -> Result<(), String> {
     ensure_editor(&window)?;
     show_and_focus(&window)
+}
+
+/// Recognise the text in this editor's original frame (not the annotated
+/// one), for click-to-redact. Runs off the main thread.
+#[tauri::command]
+pub async fn editor_ocr(app: AppHandle, window: WebviewWindow) -> Result<Vec<OcrLine>, String> {
+    ensure_editor(&window)?;
+    let image = {
+        let state = app.state::<Editors>();
+        let frames = state.frames.lock().unwrap();
+        frames.get(window.label()).cloned().ok_or("this editor's frame is gone")?
+    };
+    tauri::async_runtime::spawn_blocking(move || ocr::recognize(&image))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Copy the flattened image to the clipboard and close the editor.
