@@ -8,6 +8,10 @@
 //!    (see [`frame_bytes`]), paints it and calls [`editor_ready`].
 //! 3. The frontend flattens image + annotations and sends the RGBA pixels as a
 //!    raw IPC body to [`editor_copy`] or [`editor_save`].
+//!
+//! On macOS the app normally has no Dock icon. While any editor is open it
+//! gets one (and a Cmd-Tab entry), so an editor the user clicked away from can
+//! always be found again; see [`set_dock_icon`] and [`focus_latest`].
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -80,16 +84,26 @@ pub fn open(app: &AppHandle, image: RgbaImage, monitor: RectI, scale: f64) -> Re
     let window = match result {
         Ok(w) => w,
         Err(e) => {
-            state.frames.lock().unwrap().remove(&label);
+            let mut frames = state.frames.lock().unwrap();
+            frames.remove(&label);
+            if frames.is_empty() {
+                set_dock_icon(app, false);
+            }
             return Err(e);
         }
     };
+    set_dock_icon(app, true);
 
     let app2 = app.clone();
     let label2 = label.clone();
     window.on_window_event(move |e| {
         if let WindowEvent::Destroyed = e {
-            app2.state::<Editors>().frames.lock().unwrap().remove(&label2);
+            let state = app2.state::<Editors>();
+            let mut frames = state.frames.lock().unwrap();
+            frames.remove(&label2);
+            if frames.is_empty() {
+                set_dock_icon(&app2, false);
+            }
         }
     });
 
@@ -130,6 +144,44 @@ fn place(window: &WebviewWindow, monitor: RectI, scale: f64, w: f64, h: f64) -> 
             .set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))
             .and_then(|_| window.set_size(PhysicalSize::new(pw as u32, ph as u32)))
             .map_err(|e| e.to_string())
+    }
+}
+
+/// macOS: show the Dock icon (regular app) while editors are open, and go
+/// back to a menu-bar-only accessory app when the last one closes.
+#[allow(unused_variables)]
+fn set_dock_icon(app: &AppHandle, visible: bool) {
+    #[cfg(target_os = "macos")]
+    {
+        use tauri::ActivationPolicy;
+        let policy = if visible {
+            ActivationPolicy::Regular
+        } else {
+            ActivationPolicy::Accessory
+        };
+        if let Err(e) = app.set_activation_policy(policy) {
+            log::warn!("couldn't change activation policy: {e}");
+        }
+    }
+}
+
+/// Bring the most recently opened editor to the front (Dock icon click).
+pub fn focus_latest(app: &AppHandle) {
+    let latest = app
+        .webview_windows()
+        .into_iter()
+        .filter_map(|(label, w)| {
+            let n: u32 = label.strip_prefix(LABEL_PREFIX)?.parse().ok()?;
+            Some((n, w))
+        })
+        .max_by_key(|(n, _)| *n);
+    if let Some((_, w)) = latest {
+        if w.is_minimized().unwrap_or(false) {
+            let _ = w.unminimize();
+        }
+        if let Err(e) = show_and_focus(&w) {
+            log::warn!("couldn't focus {}: {e}", w.label());
+        }
     }
 }
 

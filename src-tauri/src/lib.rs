@@ -118,13 +118,13 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building tauri application");
 
-    app.run(|_app, event| {
+    app.run(|app, event| match event {
         // Tray app: closing the last window must not quit. `app.exit(0)` from
         // the tray menu passes an explicit code and still exits.
-        if let RunEvent::ExitRequested { api, code, .. } = event
-            && code.is_none()
-        {
-            api.prevent_exit();
-        }
+        RunEvent::ExitRequested { api, code, .. } if code.is_none() => api.prevent_exit(),
+        // Dock icon clicked (it is only shown while an editor is open).
+        #[cfg(target_os = "macos")]
+        RunEvent::Reopen { .. } => editor::focus_latest(app),
+        _ => {}
     });
 }

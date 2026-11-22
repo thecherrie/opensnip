@@ -89,7 +89,7 @@ html, body, #root { margin: 0; height: 100%; }
   background: var(--bar);
   border-bottom: 1px solid var(--bar-border);
 }
-.tb-group { display: flex; align-items: center; gap: 2px; }
+.tb-group { display: flex; align-items: center; gap: 2px; flex-shrink: 0; }
 .tb-sep { width: 1px; height: 22px; background: var(--bar-border); margin: 0 2px; }
 .tb-spacer { flex: 1; min-width: 0; display: flex; justify-content: center; }
 .tb-btn {
@@ -121,7 +121,7 @@ html, body, #root { margin: 0; height: 100%; }
 .tb-swatch[aria-checked="true"] {
   box-shadow: 0 0 0 2px var(--bar), 0 0 0 4px var(--accent);
 }
-.tb-zoom { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
+.tb-zoom { flex-shrink: 0; color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; min-width: 34px; text-align: right; }
 .tb-status {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -138,6 +138,8 @@ html, body, #root { margin: 0; height: 100%; }
   color: var(--fg);
   font: inherit;
   font-weight: 500;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: default;
 }
 .tb-action:hover:not(:disabled) { filter: brightness(0.97); }
