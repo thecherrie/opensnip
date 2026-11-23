@@ -145,7 +145,55 @@ html, body, #root { margin: 0; height: 100%; }
 .tb-action:hover:not(:disabled) { filter: brightness(0.97); }
 .tb-action:disabled { opacity: 0.5; }
 .tb-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tb-sensitive { position: relative; }
+.tb-badge {
+  position: absolute;
+  top: -2px;
+  right: -3px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  box-sizing: border-box;
+  border-radius: 7px;
+  background: #ff9500;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 14px;
+  text-align: center;
+}
+.sensitive-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px 6px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--bar-border);
+  background: var(--bar);
+  color: var(--fg);
+  font-size: 12px;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+.banner-close {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+  cursor: default;
+}
+.banner-close:hover { background: var(--hover); }
 .editor-canvas {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: grid;

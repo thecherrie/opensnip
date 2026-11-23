@@ -59,6 +59,11 @@ type Props = {
   onSave: () => void;
   /** "⌘" or "Ctrl+" for shortcut hints. */
   mod: string;
+  /** Sensitive items found by the regex scan that aren't redacted yet. */
+  sensitiveCount: number;
+  /** False while OCR is loading or unavailable. */
+  sensitiveReady: boolean;
+  onRedactSensitive: () => void;
 };
 
 export function Toolbar(p: Props) {
@@ -71,6 +76,21 @@ export function Toolbar(p: Props) {
             {t.icon}
           </button>
         ))}
+      </div>
+
+      <div className="tb-group">
+        <button className="tb-btn tb-sensitive" disabled={p.busy || p.sensitiveCount === 0}
+          title={
+            !p.sensitiveReady
+              ? "Sensitive info detection needs text recognition"
+              : p.sensitiveCount
+                ? `Redact ${p.sensitiveCount} sensitive ${p.sensitiveCount === 1 ? "item" : "items"}`
+                : "No sensitive info found"
+          }
+          onClick={p.onRedactSensitive}>
+          {icon(<><path d="M10 3l6 2.5v4.5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5.5z" /><path d="M10 7.5v3.5" /><path d="M10 13.2v.1" /></>)}
+          {p.sensitiveCount > 0 && <span className="tb-badge">{p.sensitiveCount}</span>}
+        </button>
       </div>
 
       <div className="tb-sep" />

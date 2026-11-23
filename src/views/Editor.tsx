@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { Arrow, Circle, Ellipse, Image as KImage, Layer, Line, Rect, Stage, Transformer } from "react-konva";
 import type Konva from "konva";
@@ -28,6 +28,8 @@ import {
   type OcrLine,
   type Rect as Box,
 } from "../editor/redact";
+
+import { findSensitive } from "../editor/sensitive";
 
 const params = new URLSearchParams(window.location.search);
 const frameId = params.get("id") ?? "";
@@ -92,6 +94,7 @@ export default function Editor() {
   const [redactPreview, setRedactPreview] = useState<Box[]>([]);
   const [marquee, setMarquee] = useState<Box | null>(null);
   const redacting = useRef(false);
+  const [bannerDismissed, setBannerDismissed] = useState(false);
 
   const strokeWidth = SIZES[size].points * dpr;
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
@@ -247,6 +250,24 @@ export default function Editor() {
     }
     const blocks = shapes.filter((s) => s.kind === "redact");
     return found.map((r) => padRect(r, 2 * dpr, imgW, imgH)).filter((r) => !isCovered(r, blocks as Box[]));
+  };
+
+  /**
+   * Padded boxes for every sensitive item OCR found that isn't already hidden,
+   * so the count falls as items are redacted and a second click adds nothing.
+   */
+  const pendingSensitive = useMemo(() => {
+    const blocks = shapes.filter((s) => s.kind === "redact") as Box[];
+    return findSensitive(ocr.lines)
+      .map((f) => padRect(f.rect, 2 * dpr, imgW, imgH))
+      .filter((r) => !isCovered(r, blocks));
+  }, [ocr.lines, shapes]);
+
+  const redactSensitive = () => {
+    if (!pendingSensitive.length) return;
+    const added: BoxShape[] = pendingSensitive.map((r) => ({ ...r, id: newId(), kind: "redact", color: REDACT_COLOR, width: 0 }));
+    commit([...shapes, ...added]);
+    setBannerDismissed(true);
   };
 
   const startRedact = (down: PointerEvent) => {
@@ -510,8 +531,20 @@ export default function Editor() {
         onCopy={() => output("editor_copy")}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
+        sensitiveCount={pendingSensitive.length}
+        sensitiveReady={ocr.state === "ready"}
+        onRedactSensitive={redactSensitive}
       />
       <div className="editor-canvas" ref={containerRef}>
+        {ocr.state === "ready" && pendingSensitive.length > 0 && !bannerDismissed && !busy && (
+          <div className="sensitive-banner" role="status">
+            <span>
+              {pendingSensitive.length} sensitive {pendingSensitive.length === 1 ? "item" : "items"} detected
+            </span>
+            <button className="tb-action tb-primary" onClick={redactSensitive}>Redact</button>
+            <button className="banner-close" title="Dismiss" aria-label="Dismiss" onClick={() => setBannerDismissed(true)}>×</button>
+          </div>
+        )}
         {base && scale > 0 && (
           <Stage
             ref={stageRef}
