@@ -120,6 +120,7 @@ pub fn start(app: &AppHandle) -> Result<(), String> {
 
 fn fail(app: &AppHandle, e: String) -> Result<(), String> {
     *app.state::<Session>().0.lock().unwrap() = None;
+    crate::editor::restore_after_capture(app);
     Err(e)
 }
 
@@ -184,6 +185,7 @@ fn close_all(app: &AppHandle) {
         }
     }
     *app.state::<Session>().0.lock().unwrap() = None;
+    crate::editor::restore_after_capture(app);
 }
 
 /// Raw RGBA bytes of the frozen frame for `shot://localhost/<monitor id>`.

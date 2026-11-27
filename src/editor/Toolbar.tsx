@@ -56,6 +56,7 @@ type Props = {
   busy: boolean;
   status: string | null;
   onCopy: () => void;
+  onNewCapture: () => void;
   onSave: () => void;
   /** "⌘" or "Ctrl+" for shortcut hints. */
   mod: string;
@@ -71,6 +72,16 @@ type Props = {
 export function Toolbar(p: Props) {
   return (
     <div className="editor-toolbar">
+      <div className="tb-group">
+        <button className="tb-action tb-primary tb-new" title="Take a new screenshot" disabled={p.busy}
+          onClick={p.onNewCapture}>
+          {icon(<><path d="M3 7a1.5 1.5 0 011.5-1.5H7L8.2 4h3.6L13 5.5h2.5A1.5 1.5 0 0117 7v7.5a1.5 1.5 0 01-1.5 1.5h-11A1.5 1.5 0 013 14.5z" /><circle cx="10" cy="10.5" r="3" /></>)}
+          New photo
+        </button>
+      </div>
+
+      <div className="tb-sep" />
+
       <div className="tb-group" role="radiogroup" aria-label="Tool">
         {TOOLS.map((t) => (
           <button key={t.tool} className="tb-btn" role="radio" aria-checked={p.tool === t.tool}

@@ -144,6 +144,7 @@ html, body, #root { margin: 0; height: 100%; }
 }
 .tb-action:hover:not(:disabled) { filter: brightness(0.97); }
 .tb-action:disabled { opacity: 0.5; }
+.tb-new { display: flex; align-items: center; gap: 6px; padding: 0 10px; }
 .tb-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tb-sensitive { position: relative; }
 .tb-sensitive[aria-pressed="true"] { background: var(--active); color: var(--accent); }

@@ -32,12 +32,16 @@ use crate::ocr::{self, OcrLine};
 const LABEL_PREFIX: &str = "editor-";
 /// Show the window anyway if the frontend never reports ready.
 const READY_FALLBACK: Duration = Duration::from_millis(1500);
+/// Time for a hidden editor to leave the screen before it is captured.
+const HIDE_DELAY: Duration = Duration::from_millis(250);
 
 #[derive(Default)]
 pub struct Editors {
     next_id: AtomicU32,
     /// Captured frames, keyed by editor window label, until the window closes.
     frames: Mutex<HashMap<String, RgbaImage>>,
+    /// Editors hidden while the user takes a new capture from them.
+    hidden_for_capture: Mutex<Vec<String>>,
     /// Folder of the last successful save, offered again next time.
     last_dir: Mutex<Option<PathBuf>>,
 }
@@ -339,6 +343,43 @@ pub async fn editor_save(
     log::info!("saved {w}x{h} screenshot to {}", path.display());
     window.destroy().map_err(|e| e.to_string())?;
     Ok(true)
+}
+
+/// Start a new region capture from an editor. The editor hides so it stays out
+/// of the shot, and comes back with its annotations when the capture ends.
+#[tauri::command]
+pub async fn editor_new_capture(app: AppHandle, window: WebviewWindow) -> Result<(), String> {
+    ensure_editor(&window)?;
+    if !crate::permissions::has_screen_capture_access() {
+        crate::permissions::request_screen_capture_access();
+        return Err("Screen recording permission is needed".into());
+    }
+    window.hide().map_err(|e| e.to_string())?;
+    app.state::<Editors>()
+        .hidden_for_capture
+        .lock()
+        .unwrap()
+        .push(window.label().to_string());
+    tauri::async_runtime::spawn_blocking(move || {
+        std::thread::sleep(HIDE_DELAY);
+        // On failure, `start` ends the capture, which restores the editor.
+        crate::overlay::start(&app)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Show the editors hidden by [`editor_new_capture`]. Called when a region
+/// capture ends: committed, cancelled or failed.
+pub fn restore_after_capture(app: &AppHandle) {
+    let hidden = std::mem::take(&mut *app.state::<Editors>().hidden_for_capture.lock().unwrap());
+    for label in hidden {
+        if let Some(w) = app.get_webview_window(&label) {
+            if let Err(e) = show_and_focus(&w) {
+                log::warn!("couldn't restore {label}: {e}");
+            }
+        }
+    }
 }
 
 /// Close the editor without keeping the capture.

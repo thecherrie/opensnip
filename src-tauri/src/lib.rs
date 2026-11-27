@@ -107,6 +107,7 @@ pub fn run() {
             editor::editor_ocr,
             editor::editor_copy,
             editor::editor_save,
+            editor::editor_new_capture,
             editor::editor_close,
             settings::settings_get,
             settings::settings_set,

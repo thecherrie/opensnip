@@ -400,6 +400,11 @@ export default function Editor() {
       setBusy(false);
     }
   };
+  const newCapture = () =>
+    invoke("editor_new_capture").catch((e) => {
+      console.error(e);
+      setStatus(String(e));
+    });
   const close = () => invoke("editor_close").catch(console.error);
 
   // Keyboard ---------------------------------------------------------------
@@ -538,6 +543,7 @@ export default function Editor() {
         busy={busy}
         status={status ?? (tool === "redact" ? ocrNote(ocr) : null)}
         onCopy={() => output("editor_copy")}
+        onNewCapture={newCapture}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
         sensitiveCount={pendingSensitive.length}

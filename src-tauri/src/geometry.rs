@@ -123,8 +123,8 @@ pub fn clamp_crop(c: CropRect, image_width: u32, image_height: u32) -> Option<Cr
 /// Space the editor window needs around the image: toolbar plus padding.
 pub const EDITOR_CHROME_W: f64 = 48.0;
 pub const EDITOR_CHROME_H: f64 = 52.0 + 48.0;
-/// Wide enough for the whole editor toolbar (about 800 CSS px) with some slack.
-pub const EDITOR_MIN_W: f64 = 840.0;
+/// Wide enough for the whole editor toolbar (about 925 CSS px) with some slack.
+pub const EDITOR_MIN_W: f64 = 965.0;
 pub const EDITOR_MIN_H: f64 = 360.0;
 /// The editor never covers more than this fraction of its monitor.
 const EDITOR_MAX_FRACTION: f64 = 0.85;
