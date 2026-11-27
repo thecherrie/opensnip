@@ -94,7 +94,8 @@ export default function Editor() {
   const [redactPreview, setRedactPreview] = useState<Box[]>([]);
   const [marquee, setMarquee] = useState<Box | null>(null);
   const redacting = useRef(false);
-  const [bannerDismissed, setBannerDismissed] = useState(false);
+  /** The sensitive-data review panel was closed (by the user or by redacting). */
+  const [reviewDismissed, setReviewDismissed] = useState(false);
 
   const strokeWidth = SIZES[size].points * dpr;
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
@@ -267,8 +268,15 @@ export default function Editor() {
     if (!pendingSensitive.length) return;
     const added: BoxShape[] = pendingSensitive.map((r) => ({ ...r, id: newId(), kind: "redact", color: REDACT_COLOR, width: 0 }));
     commit([...shapes, ...added]);
-    setBannerDismissed(true);
+    setReviewDismissed(true);
   };
+
+  /**
+   * While open, the pending items are highlighted on the image and nothing
+   * changes until the user confirms. It opens by itself when the scan finds
+   * something; the shield button toggles it.
+   */
+  const reviewOpen = !reviewDismissed && !busy && pendingSensitive.length > 0;
 
   const startRedact = (down: PointerEvent) => {
     setSelectedId(null);
@@ -413,7 +421,8 @@ export default function Editor() {
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.key === "Escape") {
         if (drag.current || redacting.current) return;
-        if (selectedId) setSelectedId(null);
+        if (reviewOpen) setReviewDismissed(true);
+        else if (selectedId) setSelectedId(null);
         else close();
       } else if (e.key === "Backspace" || e.key === "Delete") {
         deleteSelected();
@@ -533,16 +542,20 @@ export default function Editor() {
         mod={isMac ? "⌘" : "Ctrl+"}
         sensitiveCount={pendingSensitive.length}
         sensitiveReady={ocr.state === "ready"}
-        onRedactSensitive={redactSensitive}
+        reviewOpen={reviewOpen}
+        onToggleReview={() => setReviewDismissed(reviewOpen)}
       />
       <div className="editor-canvas" ref={containerRef}>
-        {ocr.state === "ready" && pendingSensitive.length > 0 && !bannerDismissed && !busy && (
-          <div className="sensitive-banner" role="status">
-            <span>
+        {reviewOpen && (
+          <div className="sensitive-panel" role="dialog" aria-label="Sensitive data">
+            <strong>
               {pendingSensitive.length} sensitive {pendingSensitive.length === 1 ? "item" : "items"} detected
-            </span>
-            <button className="tb-action tb-primary" onClick={redactSensitive}>Redact</button>
-            <button className="banner-close" title="Dismiss" aria-label="Dismiss" onClick={() => setBannerDismissed(true)}>×</button>
+            </strong>
+            <p>Review the highlighted text. Detection can miss things.</p>
+            <div className="sensitive-panel-actions">
+              <button className="tb-action" onClick={() => setReviewDismissed(true)}>Cancel</button>
+              <button className="tb-action tb-primary" onClick={redactSensitive}>Redact</button>
+            </div>
           </div>
         )}
         {base && scale > 0 && (
@@ -581,6 +594,10 @@ export default function Editor() {
                 boundBoxFunc={(oldBox, box) => (box.width < 4 || box.height < 4 ? oldBox : box)}
               />
               {handles}
+              {reviewOpen && pendingSensitive.map((r, i) => (
+                <Rect key={`sensitive-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
+                  fill="rgba(255, 204, 0, 0.35)" stroke="#ff9500" strokeWidth={2 / scale} />
+              ))}
               {redactPreview.map((r, i) => (
                 <Rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
                   fill="rgba(10, 132, 255, 0.28)" stroke="#0a84ff" strokeWidth={1 / scale} />

@@ -146,6 +146,7 @@ html, body, #root { margin: 0; height: 100%; }
 .tb-action:disabled { opacity: 0.5; }
 .tb-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tb-sensitive { position: relative; }
+.tb-sensitive[aria-pressed="true"] { background: var(--active); color: var(--accent); }
 .tb-badge {
   position: absolute;
   top: -2px;
@@ -162,16 +163,14 @@ html, body, #root { margin: 0; height: 100%; }
   line-height: 14px;
   text-align: center;
 }
-.sensitive-banner {
+.sensitive-panel {
   position: absolute;
   top: 10px;
-  left: 50%;
-  transform: translateX(-50%);
+  right: 10px;
   z-index: 5;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 8px 6px 14px;
+  width: 230px;
+  box-sizing: border-box;
+  padding: 12px;
   border-radius: 10px;
   border: 1px solid var(--bar-border);
   background: var(--bar);
@@ -179,19 +178,8 @@ html, body, #root { margin: 0; height: 100%; }
   font-size: 12px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
 }
-.banner-close {
-  width: 22px;
-  height: 22px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 16px;
-  line-height: 1;
-  cursor: default;
-}
-.banner-close:hover { background: var(--hover); }
+.sensitive-panel p { margin: 4px 0 10px; color: var(--muted); }
+.sensitive-panel-actions { display: flex; justify-content: flex-end; gap: 6px; }
 .editor-canvas {
   position: relative;
   flex: 1;

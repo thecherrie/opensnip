@@ -63,7 +63,9 @@ type Props = {
   sensitiveCount: number;
   /** False while OCR is loading or unavailable. */
   sensitiveReady: boolean;
-  onRedactSensitive: () => void;
+  /** The review panel and highlights are showing. */
+  reviewOpen: boolean;
+  onToggleReview: () => void;
 };
 
 export function Toolbar(p: Props) {
@@ -84,10 +86,10 @@ export function Toolbar(p: Props) {
             !p.sensitiveReady
               ? "Sensitive info detection needs text recognition"
               : p.sensitiveCount
-                ? `Redact ${p.sensitiveCount} sensitive ${p.sensitiveCount === 1 ? "item" : "items"}`
+                ? `Review ${p.sensitiveCount} sensitive ${p.sensitiveCount === 1 ? "item" : "items"}`
                 : "No sensitive info found"
           }
-          onClick={p.onRedactSensitive}>
+          aria-pressed={p.reviewOpen} onClick={p.onToggleReview}>
           {icon(<><path d="M10 3l6 2.5v4.5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5.5z" /><path d="M10 7.5v3.5" /><path d="M10 13.2v.1" /></>)}
           {p.sensitiveCount > 0 && <span className="tb-badge">{p.sensitiveCount}</span>}
         </button>
