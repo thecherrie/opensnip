@@ -20,6 +20,21 @@ describe("personal data", () => {
     expect(texts("no at-sign here, or @handle")).toEqual([]);
   });
 
+  it("finds labelled dates of birth, in several formats", () => {
+    for (const date of ["03/14/1988", "1988-03-14", "14.03.88", "March 14, 1988", "14 Mar 1988"]) {
+      expect(texts(`Date of birth: ${date}`)).toEqual([date]);
+    }
+    expect(texts("DOB 3/4/1990")).toEqual(["3/4/1990"]);
+    expect(texts("D.O.B.: 03/14/1988")).toEqual(["03/14/1988"]);
+    expect(texts("Born on 2 June 1975 in Leeds")).toEqual(["2 June 1975"]);
+  });
+
+  it("leaves unlabelled dates alone", () => {
+    expect(texts("Due date: 03/14/2026")).toEqual([]);
+    expect(texts("Updated March 14, 2026")).toEqual([]);
+    expect(texts("Stubborn 03/14/2026")).toEqual([]);
+  });
+
   it("finds card numbers that pass Luhn, across words", () => {
     const f = scan("card 4111 1111 1111 1111 exp");
     expect(f.map((x) => x.category)).toEqual(["card number"]);
