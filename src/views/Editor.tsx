@@ -30,6 +30,8 @@ import {
 } from "../editor/redact";
 
 import { findSensitive } from "../editor/sensitive";
+import { pendingBoxes } from "../editor/pending";
+import { usePii, type Pii } from "../pii/usePii";
 
 const params = new URLSearchParams(window.location.search);
 const frameId = params.get("id") ?? "";
@@ -60,6 +62,13 @@ const ocrNote = (ocr: Ocr): string | null => {
   if (ocr.state === "loading") return "Finding text…";
   if (ocr.state === "error") return "Text recognition unavailable — drag to cover an area";
   if (!ocr.lines.length) return "No text found — drag to cover an area";
+  return null;
+};
+
+/** Where name detection stands, when that's worth telling the user. */
+const piiNote = (pii: Pii): string | null => {
+  if (pii.state === "running") return "Checking for names and addresses…";
+  if (pii.state === "error") return "Name and address detection unavailable";
   return null;
 };
 
@@ -96,6 +105,10 @@ export default function Editor() {
   const redacting = useRef(false);
   /** The sensitive-data review panel was closed (by the user or by redacting). */
   const [reviewDismissed, setReviewDismissed] = useState(false);
+
+  // Names and addresses take longer than the rules, so they arrive later. The
+  // review opens again for them, even if it was closed in the meantime.
+  const pii = usePii(ocr.state === "ready" ? ocr.lines : null, () => setReviewDismissed(false));
 
   const strokeWidth = SIZES[size].points * dpr;
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
@@ -254,15 +267,14 @@ export default function Editor() {
   };
 
   /**
-   * Padded boxes for every sensitive item OCR found that isn't already hidden,
+   * Padded boxes for every sensitive item found so far that isn't already hidden,
    * so the count falls as items are redacted and a second click adds nothing.
    */
   const pendingSensitive = useMemo(() => {
     const blocks = shapes.filter((s) => s.kind === "redact") as Box[];
-    return findSensitive(ocr.lines)
-      .map((f) => padRect(f.rect, 2 * dpr, imgW, imgH))
-      .filter((r) => !isCovered(r, blocks));
-  }, [ocr.lines, shapes]);
+    const found = [...findSensitive(ocr.lines), ...pii.findings].map((f) => f.rect);
+    return pendingBoxes(found, blocks, 2 * dpr, imgW, imgH);
+  }, [ocr.lines, pii.findings, shapes]);
 
   const redactSensitive = () => {
     if (!pendingSensitive.length) return;
@@ -536,12 +548,13 @@ export default function Editor() {
         onDelete={deleteSelected}
         zoom={scale * dpr}
         busy={busy}
-        status={status ?? (tool === "redact" ? ocrNote(ocr) : null)}
+        status={status ?? (tool === "redact" ? ocrNote(ocr) : null) ?? piiNote(pii)}
         onCopy={() => output("editor_copy")}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
         sensitiveCount={pendingSensitive.length}
         sensitiveReady={ocr.state === "ready"}
+        piiState={pii.state}
         reviewOpen={reviewOpen}
         onToggleReview={() => setReviewDismissed(reviewOpen)}
       />
@@ -552,6 +565,7 @@ export default function Editor() {
               {pendingSensitive.length} sensitive {pendingSensitive.length === 1 ? "item" : "items"} detected
             </strong>
             <p>Review the highlighted text. Detection can miss things.</p>
+            {piiNote(pii) && <p role="status">{piiNote(pii)}</p>}
             <div className="sensitive-panel-actions">
               <button className="tb-action" onClick={() => setReviewDismissed(true)}>Cancel</button>
               <button className="tb-action tb-primary" onClick={redactSensitive}>Redact</button>
