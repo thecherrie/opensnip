@@ -11,7 +11,7 @@ mod tray;
 use tauri::http::{Request, Response, StatusCode, header};
 use tauri::{AppHandle, RunEvent, UriSchemeResponder};
 
-use settings::{HotkeyAction, HotkeyMap, Settings};
+use settings::{HotkeyAction, HotkeyMap};
 
 /// Entry point for every capture trigger (hotkey or tray). Never blocks the
 /// caller: capture work runs on a background thread.
@@ -66,9 +66,15 @@ fn serve_frame(app: &AppHandle, req: Request<Vec<u8>>, responder: UriSchemeRespo
     });
 }
 
-pub(crate) fn open_settings(_app: &AppHandle) {
-    // TODO(phase e): settings window.
-    log::info!("settings window not implemented yet");
+pub(crate) fn open_settings(app: &AppHandle) {
+    // Built off the main thread: creating a window inside a menu event
+    // handler can deadlock on Windows.
+    let app = app.clone();
+    std::thread::spawn(move || {
+        if let Err(e) = settings::open_window(&app) {
+            log::error!("couldn't open settings: {e}");
+        }
+    });
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -86,6 +92,7 @@ pub fn run() {
         .plugin(settings::shortcut_plugin())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_store::Builder::new().build())
         .manage(HotkeyMap::default())
         .manage(overlay::Session::default())
         .manage(editor::Editors::default())
@@ -101,6 +108,9 @@ pub fn run() {
             editor::editor_copy,
             editor::editor_save,
             editor::editor_close,
+            settings::settings_get,
+            settings::settings_set,
+            settings::settings_recording,
         ])
         .setup(|app| {
             #[cfg(target_os = "macos")]
@@ -108,7 +118,7 @@ pub fn run() {
 
             tray::create(app.handle())?;
 
-            let s = Settings::default();
+            let s = settings::load(app.handle());
             if let Err(e) = settings::apply_hotkeys(app.handle(), &s) {
                 log::error!("hotkey registration failed: {e}");
             }

@@ -7,6 +7,7 @@ import "./styles.css";
 const views: Record<string, React.LazyExoticComponent<() => React.JSX.Element>> = {
   overlay: lazy(() => import("./views/Overlay")),
   editor: lazy(() => import("./views/Editor")),
+  settings: lazy(() => import("./views/Settings")),
 };
 
 function View() {

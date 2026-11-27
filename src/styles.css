@@ -192,3 +192,44 @@ html, body, #root { margin: 0; height: 100%; }
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 8px 24px rgba(0, 0, 0, 0.14);
   line-height: 0;
 }
+
+/* Settings window */
+.settings {
+  --muted: #6e6e73;
+  --border: rgba(127, 127, 127, 0.35);
+  --accent: #0a84ff;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-sizing: border-box;
+  height: 100%;
+  padding: 18px 20px;
+  background: Canvas;
+  color: CanvasText;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.settings h1 { margin: 0 0 4px; font-size: 14px; }
+.settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.settings-hotkey,
+.settings-reset {
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: ButtonFace;
+  color: ButtonText;
+  font: inherit;
+  cursor: default;
+}
+.settings-hotkey { min-width: 160px; }
+.settings-hotkey[aria-pressed="true"] {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent);
+  color: var(--muted);
+}
+.settings-hint,
+.settings-error { margin: 0; min-height: 2.8em; font-size: 12px; line-height: 1.4; color: var(--muted); }
+.settings-error { color: #ff453a; }
+.settings-reset { align-self: flex-end; }
+.settings-reset:disabled { opacity: 0.4; }
