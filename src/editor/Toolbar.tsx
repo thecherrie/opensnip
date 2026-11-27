@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { Tool } from "./shapes";
+import type { Pii } from "../pii/usePii";
 
 export const COLORS = [
   { name: "Red", value: "#ff3b30" },
@@ -60,14 +61,29 @@ type Props = {
   onSave: () => void;
   /** "⌘" or "Ctrl+" for shortcut hints. */
   mod: string;
-  /** Sensitive items found by the regex scan that aren't redacted yet. */
+  /** Sensitive items found so far that aren't redacted yet. */
   sensitiveCount: number;
   /** False while OCR is loading or unavailable. */
   sensitiveReady: boolean;
+  /** Name and address detection, which finishes after the other checks. */
+  piiState: Pii["state"];
   /** The review panel and highlights are showing. */
   reviewOpen: boolean;
   onToggleReview: () => void;
 };
+
+/** Hover text for the shield button. Never "nothing found" before every check is done. */
+function sensitiveTitle(p: Props): string {
+  if (!p.sensitiveReady) return "Sensitive info detection needs text recognition";
+  const note =
+    p.piiState === "error"
+      ? " (name and address detection unavailable)"
+      : p.piiState === "done"
+        ? ""
+        : " (still checking for names and addresses)";
+  if (p.sensitiveCount) return `Review ${p.sensitiveCount} sensitive ${p.sensitiveCount === 1 ? "item" : "items"}${note}`;
+  return `No sensitive info found${p.piiState === "done" ? "" : " yet"}${note}`;
+}
 
 export function Toolbar(p: Props) {
   return (
@@ -93,13 +109,7 @@ export function Toolbar(p: Props) {
 
       <div className="tb-group">
         <button className="tb-btn tb-sensitive" disabled={p.busy || p.sensitiveCount === 0}
-          title={
-            !p.sensitiveReady
-              ? "Sensitive info detection needs text recognition"
-              : p.sensitiveCount
-                ? `Review ${p.sensitiveCount} sensitive ${p.sensitiveCount === 1 ? "item" : "items"}`
-                : "No sensitive info found"
-          }
+          title={sensitiveTitle(p)}
           aria-pressed={p.reviewOpen} onClick={p.onToggleReview}>
           {icon(<><path d="M10 3l6 2.5v4.5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5.5z" /><path d="M10 7.5v3.5" /><path d="M10 13.2v.1" /></>)}
           {p.sensitiveCount > 0 && <span className="tb-badge">{p.sensitiveCount}</span>}

@@ -1,0 +1,4 @@
+Rampart PII model by National Design Studio.
+Source: https://huggingface.co/nationaldesignstudio/rampart
+License: CC BY 4.0, https://creativecommons.org/licenses/by/4.0/
+Files are unmodified. model_q4.onnx comes from the onnx/ folder of the source.

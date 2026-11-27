@@ -65,6 +65,15 @@ const NOT_A_SECRET = new Set([
 
 const BOUND = String.raw`(?:^|[^\w])`;
 
+const MONTH = String.raw`(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?`;
+/** 03/14/1988, 1988-03-14, March 14, 1988 or 14 Mar 1988. */
+const DATE = [
+  String.raw`\d{1,2}[/.-]\d{1,2}[/.-](?:\d{4}|\d{2})`,
+  String.raw`\d{4}[/.-]\d{1,2}[/.-]\d{1,2}`,
+  MONTH + String.raw`\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}`,
+  String.raw`\d{1,2}(?:st|nd|rd|th)?[\s-]+` + MONTH + String.raw`,?[\s-]+\d{4}`,
+].join("|");
+
 // Order is priority: when two findings overlap, the earlier rule wins.
 const RULES: Rule[] = [
   // --- secrets -------------------------------------------------------------
@@ -114,6 +123,15 @@ const RULES: Rule[] = [
     category: "email",
     group: "personal",
     re: /\b([A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,})\b/g,
+  },
+  {
+    // Only a labelled date: on its own, a birthday looks like any other date.
+    category: "date of birth",
+    group: "personal",
+    re: new RegExp(
+      String.raw`\b(?:date\s+of\s+birth|birth\s*date|d\.?o\.?b\.?|born(?:\s+on)?)(?![a-z])\s*[:=-]?\s*(` + DATE + String.raw`)(?!\d)`,
+      "gi",
+    ),
   },
   {
     category: "card number",
