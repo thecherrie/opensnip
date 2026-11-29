@@ -145,9 +145,25 @@ html, body, #root { margin: 0; height: 100%; }
 .tb-action:hover:not(:disabled) { filter: brightness(0.97); }
 .tb-action:disabled { opacity: 0.5; }
 .tb-new { display: flex; align-items: center; gap: 6px; padding: 0 10px; }
+.tb-copy { min-width: 68px; } /* fits "Copied", so the toolbar doesn't shift */
 .tb-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .tb-sensitive { position: relative; }
 .tb-sensitive[aria-pressed="true"] { background: var(--active); color: var(--accent); }
+/* Full strength even while disabled, so the progress is easy to see. */
+.tb-sensitive[aria-busy="true"]:disabled { opacity: 1; }
+.tb-spinner {
+  width: 14px;
+  height: 14px;
+  box-sizing: border-box;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: tb-spin 0.8s linear infinite;
+}
+@keyframes tb-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .tb-spinner { animation-duration: 2.4s; }
+}
 .tb-badge {
   position: absolute;
   top: -2px;

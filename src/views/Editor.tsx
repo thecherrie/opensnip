@@ -94,6 +94,8 @@ export default function Editor() {
   const [override, setOverride] = useState<{ id: string; points: LineShape["points"] } | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** The annotations as last copied; any edit makes the clipboard out of date. */
+  const [copiedShapes, setCopiedShapes] = useState<Shape[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
   const readySent = useRef(false);
@@ -405,7 +407,10 @@ export default function Editor() {
       const saved = await invoke<boolean | null>(cmd, rgba, {
         headers: { "x-width": String(imgW), "x-height": String(imgH) },
       });
-      if (saved === false) setBusy(false); // save dialog cancelled
+      if (cmd === "editor_copy") {
+        setCopiedShapes(shapes);
+        setBusy(false);
+      } else if (saved === false) setBusy(false); // save dialog cancelled
     } catch (e) {
       console.error(e);
       setStatus(String(e));
@@ -555,12 +560,14 @@ export default function Editor() {
         busy={busy}
         status={status ?? (tool === "redact" ? ocrNote(ocr) : null) ?? piiNote(pii)}
         onCopy={() => output("editor_copy")}
+        copied={copiedShapes === shapes}
         onNewCapture={newCapture}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
         sensitiveCount={pendingSensitive.length}
         sensitiveReady={ocr.state === "ready"}
         piiState={pii.state}
+        checking={ocr.state === "loading" || pii.state === "running"}
         reviewOpen={reviewOpen}
         onToggleReview={() => setReviewDismissed(reviewOpen)}
       />

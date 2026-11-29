@@ -266,7 +266,7 @@ pub async fn editor_ocr(app: AppHandle, window: WebviewWindow) -> Result<Vec<Ocr
         .map_err(|e| e.to_string())?
 }
 
-/// Copy the flattened image to the clipboard and close the editor.
+/// Copy the flattened image to the clipboard. The editor stays open.
 #[tauri::command]
 pub async fn editor_copy(
     app: AppHandle,
@@ -280,7 +280,7 @@ pub async fn editor_copy(
         .write_image(&tauri::image::Image::new_owned(img.rgba, w, h))
         .map_err(|e| e.to_string())?;
     log::info!("copied {w}x{h} annotated screenshot to clipboard");
-    window.destroy().map_err(|e| e.to_string())
+    Ok(())
 }
 
 /// Ask where to save, write a PNG there and close the editor. Returns `false`

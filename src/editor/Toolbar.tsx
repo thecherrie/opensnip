@@ -57,6 +57,8 @@ type Props = {
   busy: boolean;
   status: string | null;
   onCopy: () => void;
+  /** The clipboard holds the image as it looks now. */
+  copied: boolean;
   onNewCapture: () => void;
   onSave: () => void;
   /** "⌘" or "Ctrl+" for shortcut hints. */
@@ -65,6 +67,8 @@ type Props = {
   sensitiveCount: number;
   /** False while OCR is loading or unavailable. */
   sensitiveReady: boolean;
+  /** Text recognition or name detection is still running. */
+  checking: boolean;
   /** Name and address detection, which finishes after the other checks. */
   piiState: Pii["state"];
   /** The review panel and highlights are showing. */
@@ -74,6 +78,7 @@ type Props = {
 
 /** Hover text for the shield button. Never "nothing found" before every check is done. */
 function sensitiveTitle(p: Props): string {
+  if (!p.sensitiveReady && p.checking) return "Checking for sensitive info…";
   if (!p.sensitiveReady) return "Sensitive info detection needs text recognition";
   const note =
     p.piiState === "error"
@@ -108,10 +113,12 @@ export function Toolbar(p: Props) {
       </div>
 
       <div className="tb-group">
-        <button className="tb-btn tb-sensitive" disabled={p.busy || p.sensitiveCount === 0}
+        <button className="tb-btn tb-sensitive" aria-label={sensitiveTitle(p)} aria-busy={p.checking} disabled={p.busy || p.sensitiveCount === 0}
           title={sensitiveTitle(p)}
           aria-pressed={p.reviewOpen} onClick={p.onToggleReview}>
-          {icon(<><path d="M10 3l6 2.5v4.5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5.5z" /><path d="M10 7.5v3.5" /><path d="M10 13.2v.1" /></>)}
+          {p.checking
+            ? <span className="tb-spinner" aria-hidden />
+            : icon(<><path d="M10 3l6 2.5v4.5c0 3.5-2.5 6-6 7-3.5-1-6-3.5-6-7V5.5z" /><path d="M10 7.5v3.5" /><path d="M10 13.2v.1" /></>)}
           {p.sensitiveCount > 0 && <span className="tb-badge">{p.sensitiveCount}</span>}
         </button>
       </div>
@@ -159,9 +166,9 @@ export function Toolbar(p: Props) {
       <button className="tb-action" disabled={p.busy} onClick={p.onSave} title={`Save as PNG (${p.mod}S)`}>
         Save…
       </button>
-      <button className="tb-action tb-primary" disabled={p.busy} onClick={p.onCopy}
-        title={`Copy to clipboard and close (${p.mod}C)`}>
-        Copy
+      <button className="tb-action tb-primary tb-copy" disabled={p.busy} onClick={p.onCopy}
+        title={`Copy to clipboard (${p.mod}C)`}>
+        {p.copied ? "Copied" : "Copy"}
       </button>
     </div>
   );
