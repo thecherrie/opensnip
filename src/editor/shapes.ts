@@ -1,16 +1,23 @@
 // Annotation model for the editor. All coordinates are image pixels, so the
 // drawing is independent of how large the window shows it.
 
-export type Tool = "select" | "arrow" | "line" | "rect" | "ellipse" | "redact";
-export type DrawTool = Exclude<Tool, "select">;
+export type Tool = "select" | "arrow" | "line" | "rect" | "ellipse" | "text" | "redact";
+/** Tools that make a shape by dragging; text is typed instead. */
+export type DrawTool = Exclude<Tool, "select" | "text">;
 
 type Base = { id: string; color: string; width: number };
 /** `redact` is an opaque block filled with `color`, drawn beneath annotations. */
 export type BoxShape = Base & { kind: "rect" | "ellipse" | "redact"; x: number; y: number; w: number; h: number };
 export type LineShape = Base & { kind: "arrow" | "line"; points: [number, number, number, number] };
-export type Shape = BoxShape | LineShape;
+/** `x`, `y` is the top left corner; `width` sets the font size. */
+export type TextShape = Base & { kind: "text"; x: number; y: number; text: string };
+export type Shape = BoxShape | LineShape | TextShape;
 
 export type Point = { x: number; y: number };
+
+export const TEXT_LINE_HEIGHT = 1.2;
+/** Font size in image px for a stroke width: 14, 20 and 29 pt for the three sizes. */
+export const fontSizeFor = (width: number, pxPerPoint: number) => 8 * pxPerPoint + width * 3;
 
 const isBoxKind = (k: Shape["kind"]): k is BoxShape["kind"] => k === "rect" || k === "ellipse" || k === "redact";
 export const isBox = (s: Shape): s is BoxShape => isBoxKind(s.kind);
@@ -51,13 +58,14 @@ export function shapeFromDrag(
 
 /** True when a shape is too small to be anything but a stray click. */
 export function isDegenerate(s: Shape, minSize: number): boolean {
+  if (s.kind === "text") return !s.text.trim();
   if (isBox(s)) return s.w < minSize && s.h < minSize;
   const [x1, y1, x2, y2] = s.points;
   return Math.hypot(x2 - x1, y2 - y1) < minSize;
 }
 
 export function translate(s: Shape, dx: number, dy: number): Shape {
-  if (isBox(s)) return { ...s, x: s.x + dx, y: s.y + dy };
+  if (isBox(s) || s.kind === "text") return { ...s, x: s.x + dx, y: s.y + dy };
   const [x1, y1, x2, y2] = s.points;
   return { ...s, points: [x1 + dx, y1 + dy, x2 + dx, y2 + dy] };
 }

@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from "react";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
-import { Arrow, Circle, Ellipse, Image as KImage, Layer, Line, Rect, Stage, Transformer } from "react-konva";
-import type Konva from "konva";
+import { Arrow, Circle, Ellipse, Image as KImage, Layer, Line, Rect, Stage, Text, Transformer } from "react-konva";
+import Konva from "konva";
 import {
   constrain,
   emptyHistory,
+  fontSizeFor,
   historyReducer,
   isBox,
   isDegenerate,
   shapeFromDrag,
+  TEXT_LINE_HEIGHT,
   translate,
   type BoxShape,
   type DrawTool,
   type LineShape,
   type Point,
   type Shape,
+  type TextShape,
   type Tool,
 } from "../editor/shapes";
 import { Toolbar, COLORS, SIZES } from "../editor/Toolbar";
@@ -47,6 +50,7 @@ const MIN_DRAG_PX = 4;
 
 /** Redaction blocks are always solid black when created. */
 const REDACT_COLOR = "#000000";
+const TEXT_FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif";
 /** Screen px of slack when clicking a word. */
 const WORD_HIT_PX = 3;
 
@@ -75,6 +79,12 @@ const piiNote = (pii: Pii): string | null => {
 const sameBoxes = (a: Box[], b: Box[]) =>
   a.length === b.length && a.every((r, i) => r.x === b[i].x && r.y === b[i].y && r.w === b[i].w && r.h === b[i].h);
 
+/** Takes the stage from the event, so no ref is read while rendering. */
+const setCursor = (e: Konva.KonvaEventObject<MouseEvent>, cursor: string) => {
+  const el = e.target.getStage()?.container();
+  if (el) el.style.cursor = cursor;
+};
+
 export default function Editor() {
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Konva.Stage>(null);
@@ -98,6 +108,8 @@ export default function Editor() {
   const [copiedShapes, setCopiedShapes] = useState<Shape[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const drag = useRef<Drag | null>(null);
+  /** The text being typed, new or existing. It joins the history when finished. */
+  const [editing, setEditing] = useState<TextShape | null>(null);
   const readySent = useRef(false);
   const [ocr, setOcr] = useState<Ocr>({ state: "loading", lines: [] });
   const ocrStarted = useRef(false);
@@ -177,7 +189,7 @@ export default function Editor() {
   useEffect(() => {
     const tr = trRef.current;
     if (!tr) return;
-    const node = selected && isBox(selected) ? stageRef.current?.findOne(`#${selected.id}`) : null;
+    const node = selected && (isBox(selected) || selected.kind === "text") ? stageRef.current?.findOne(`#${selected.id}`) : null;
     tr.nodes(node ? [node] : []);
   }, [selected, shapes]);
 
@@ -202,7 +214,10 @@ export default function Editor() {
 
   const onStagePointerDown = (e: Konva.KonvaEventObject<PointerEvent>) => {
     if (e.evt.button !== 0 || busy) return;
+    // A click outside the text being typed only finishes it.
+    if (editing) return (document.activeElement as HTMLElement | null)?.blur();
     if (tool === "redact") return startRedact(e.evt);
+    if (tool === "text") return startText(e);
     if (tool === "select") {
       if (e.target.name() === "base" || e.target === e.target.getStage()) setSelectedId(null);
       return;
@@ -240,6 +255,41 @@ export default function Editor() {
     window.addEventListener("pointermove", update);
     window.addEventListener("pointerup", finish);
     window.addEventListener("pointercancel", finish);
+  };
+
+  // Text -------------------------------------------------------------------
+
+  const startText = (down: Konva.KonvaEventObject<PointerEvent>) => {
+    const existing = shapes.find((s) => s.id === down.target.id());
+    const at = toImage(down.evt.clientX, down.evt.clientY);
+    const half = (fontSizeFor(strokeWidth, dpr) * TEXT_LINE_HEIGHT) / 2;
+    setSelectedId(null);
+    // Open the field once the button is up, or the click would take its focus away.
+    window.addEventListener(
+      "pointerup",
+      () =>
+        setEditing(
+          existing?.kind === "text"
+            ? existing
+            : { id: newId(), kind: "text", color, width: strokeWidth, x: at.x, y: Math.max(0, at.y - half), text: "" },
+        ),
+      { once: true },
+    );
+  };
+
+  /** Keep what was typed. Clearing existing text deletes it. */
+  const finishText = () => {
+    if (!editing) return;
+    setEditing(null);
+    const old = shapes.find((s) => s.id === editing.id);
+    if (isDegenerate(editing, 0)) {
+      if (old) commit(shapes.filter((s) => s !== old));
+      return;
+    }
+    if (!old) commit([...shapes, editing]);
+    else if (old.kind === "text" && old.text !== editing.text) replace(editing);
+    setTool("select");
+    setSelectedId(editing.id);
   };
 
   // Redaction --------------------------------------------------------------
@@ -329,7 +379,7 @@ export default function Editor() {
     const p = toImage(e.evt.clientX, e.evt.clientY);
     const next = redactTargets(p, null, e.evt.altKey);
     if (!sameBoxes(next, redactPreview)) setRedactPreview(next);
-    setCursor(next.length ? "pointer" : "crosshair");
+    setCursor(e, next.length ? "pointer" : "crosshair");
   };
 
   // Selected-shape edits ---------------------------------------------------
@@ -337,7 +387,7 @@ export default function Editor() {
   const onDragEnd = (s: Shape) => (e: Konva.KonvaEventObject<DragEvent>) => {
     const node = e.target;
     setDraggingId(null);
-    if (s.kind === "rect" || s.kind === "redact") return replace({ ...s, x: node.x(), y: node.y() });
+    if (s.kind === "rect" || s.kind === "redact" || s.kind === "text") return replace({ ...s, x: node.x(), y: node.y() });
     if (s.kind === "ellipse") return replace({ ...s, x: node.x() - s.w / 2, y: node.y() - s.h / 2 });
     const [dx, dy] = [node.x(), node.y()];
     node.position({ x: 0, y: 0 }); // react-konva won't reset an unchanged prop
@@ -430,6 +480,8 @@ export default function Editor() {
     const onKey = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
       const k = e.key.toLowerCase();
+      // Typing handles its own keys; only closing the window still applies.
+      if (e.target instanceof HTMLTextAreaElement && !(mod && k === "w")) return;
       if (mod) {
         if (k === "c") output("editor_copy");
         else if (k === "s") output("editor_save");
@@ -449,7 +501,7 @@ export default function Editor() {
       } else if (e.key === "Backspace" || e.key === "Delete") {
         deleteSelected();
       } else {
-        const t = ({ v: "select", a: "arrow", l: "line", r: "rect", o: "ellipse", x: "redact" } as const)[k as "v"];
+        const t = ({ v: "select", a: "arrow", l: "line", r: "rect", o: "ellipse", t: "text", x: "redact" } as const)[k as "v"];
         if (t) pickTool(t);
         else if (k >= "1" && k <= String(COLORS.length)) pickColor(COLORS[Number(k) - 1].value);
         else return;
@@ -464,13 +516,9 @@ export default function Editor() {
 
   const hit = (w: number) => Math.max(w, 14 / (scale || 1));
   const selectable = tool === "select" && !busy;
-  const setCursor = (c: string) => {
-    const el = stageRef.current?.container();
-    if (el) el.style.cursor = c;
-  };
 
   const renderShape = (raw: Shape, interactive: boolean) => {
-    const s = override && override.id === raw.id && !isBox(raw) ? { ...raw, points: override.points } : raw;
+    const s = override && override.id === raw.id && (raw.kind === "line" || raw.kind === "arrow") ? { ...raw, points: override.points } : raw;
     const common = {
       key: s.id,
       id: s.id,
@@ -489,10 +537,21 @@ export default function Editor() {
       },
       onDragEnd: onDragEnd(s),
       onTransformEnd: onTransformEnd(s),
-      onMouseEnter: () => selectable && setCursor("move"),
-      onMouseLeave: () => setCursor(""),
+      onMouseEnter: (e: Konva.KonvaEventObject<MouseEvent>) => selectable && setCursor(e, "move"),
+      onMouseLeave: (e: Konva.KonvaEventObject<MouseEvent>) => setCursor(e, ""),
     };
     switch (s.kind) {
+      case "text":
+        return (
+          <Text {...common} stroke={undefined} strokeWidth={0} hitStrokeWidth={0} fill={s.color} x={s.x} y={s.y}
+            text={s.text} fontSize={fontSizeFor(s.width, dpr)} fontFamily={TEXT_FONT} lineHeight={TEXT_LINE_HEIGHT}
+            visible={editing?.id !== s.id}
+            onDblClick={() => {
+              if (!selectable) return;
+              setSelectedId(null);
+              setEditing(s);
+            }} />
+        );
       case "rect":
         return <Rect {...common} x={s.x} y={s.y} width={s.w} height={s.h} lineJoin="round" />;
       case "redact":
@@ -512,7 +571,7 @@ export default function Editor() {
   };
 
   const handles = (() => {
-    if (!selected || isBox(selected) || draggingId === selected.id || !selectable) return null;
+    if (!selected || isBox(selected) || selected.kind === "text" || draggingId === selected.id || !selectable) return null;
     const pts = override?.id === selected.id ? override.points : selected.points;
     const r = 6 / scale;
     return [0, 1].map((end) => (
@@ -525,8 +584,8 @@ export default function Editor() {
         stroke="#0a84ff"
         strokeWidth={1.5 / scale}
         draggable
-        onMouseEnter={() => setCursor("crosshair")}
-        onMouseLeave={() => setCursor("")}
+        onMouseEnter={(e) => setCursor(e, "crosshair")}
+        onMouseLeave={(e) => setCursor(e, "")}
         onDragMove={(e) => {
           const p = [...pts] as LineShape["points"];
           p[end * 2] = e.target.x();
@@ -540,6 +599,23 @@ export default function Editor() {
       />
     ));
   })();
+
+  /** Screen-space size and place of the text field, matching how Konva draws the text. */
+  const textFieldStyle = (s: TextShape): React.CSSProperties => {
+    const fontSize = fontSizeFor(s.width, dpr) * scale;
+    const lines = s.text.split("\n");
+    const measure = new Konva.Text({ fontSize, fontFamily: TEXT_FONT });
+    const width = Math.max(...lines.map((line) => measure.measureSize(line).width));
+    measure.destroy();
+    return {
+      left: s.x * scale,
+      top: s.y * scale,
+      width: Math.ceil(width) + fontSize, // room for the caret and the next letter
+      height: lines.length * fontSize * TEXT_LINE_HEIGHT,
+      font: `${fontSize}px/${TEXT_LINE_HEIGHT} ${TEXT_FONT}`,
+      color: s.color,
+    };
+  };
 
   return (
     <div className="editor">
@@ -586,55 +662,81 @@ export default function Editor() {
           </div>
         )}
         {base && scale > 0 && (
-          <Stage
-            ref={stageRef}
-            className="editor-stage"
-            width={Math.round(imgW * scale)}
-            height={Math.round(imgH * scale)}
-            scaleX={scale}
-            scaleY={scale}
-            style={{ cursor: tool === "select" ? "default" : "crosshair" }}
-            onPointerDown={onStagePointerDown}
-            onMouseMove={onStageMouseMove}
-            onMouseLeave={() => setRedactPreview([])}
-          >
-            <Layer>
-              <KImage name="base" image={base} width={imgW} height={imgH} />
-            </Layer>
-            <Layer>
-              {/* Redactions sit on the image, beneath every other annotation. */}
-              {shapes.filter((s) => s.kind === "redact").map((s) => renderShape(s, true))}
-              {shapes.filter((s) => s.kind !== "redact").map((s) => renderShape(s, true))}
-              {draft && renderShape(draft, false)}
-            </Layer>
-            <Layer ref={uiLayerRef}>
-              <Transformer
-                ref={trRef}
-                rotateEnabled={false}
-                flipEnabled={false}
-                ignoreStroke
-                keepRatio={false}
-                anchorSize={9}
-                anchorCornerRadius={2}
-                anchorStroke="#0a84ff"
-                borderStroke="#0a84ff"
-                boundBoxFunc={(oldBox, box) => (box.width < 4 || box.height < 4 ? oldBox : box)}
+          <div className="editor-stage-wrap">
+            <Stage
+              ref={stageRef}
+              className="editor-stage"
+              width={Math.round(imgW * scale)}
+              height={Math.round(imgH * scale)}
+              scaleX={scale}
+              scaleY={scale}
+              style={{ cursor: tool === "select" ? "default" : tool === "text" ? "text" : "crosshair" }}
+              onPointerDown={onStagePointerDown}
+              onMouseMove={onStageMouseMove}
+              onMouseLeave={() => setRedactPreview([])}
+            >
+              <Layer>
+                <KImage name="base" image={base} width={imgW} height={imgH} />
+              </Layer>
+              <Layer>
+                {/* Redactions sit on the image, beneath every other annotation. */}
+                {shapes.filter((s) => s.kind === "redact").map((s) => renderShape(s, true))}
+                {shapes.filter((s) => s.kind !== "redact").map((s) => renderShape(s, true))}
+                {draft && renderShape(draft, false)}
+              </Layer>
+              <Layer ref={uiLayerRef}>
+                <Transformer
+                  ref={trRef}
+                  rotateEnabled={false}
+                  resizeEnabled={selected?.kind !== "text"}
+                  flipEnabled={false}
+                  ignoreStroke
+                  keepRatio={false}
+                  anchorSize={9}
+                  anchorCornerRadius={2}
+                  anchorStroke="#0a84ff"
+                  borderStroke="#0a84ff"
+                  boundBoxFunc={(oldBox, box) => (box.width < 4 || box.height < 4 ? oldBox : box)}
+                />
+                {handles}
+                {reviewOpen && pendingSensitive.map((r, i) => (
+                  <Rect key={`sensitive-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
+                    fill="rgba(255, 204, 0, 0.35)" stroke="#ff9500" strokeWidth={2 / scale} />
+                ))}
+                {redactPreview.map((r, i) => (
+                  <Rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
+                    fill="rgba(10, 132, 255, 0.28)" stroke="#0a84ff" strokeWidth={1 / scale} />
+                ))}
+                {marquee && (
+                  <Rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} listening={false}
+                    stroke="#0a84ff" strokeWidth={1 / scale} dash={[4 / scale, 3 / scale]} />
+                )}
+              </Layer>
+            </Stage>
+            {editing && (
+              <textarea
+                key={editing.id}
+                className="editor-text-input"
+                style={textFieldStyle(editing)}
+                value={editing.text}
+                aria-label="Annotation text"
+                autoFocus
+                wrap="off"
+                spellCheck={false}
+                onFocus={(e) => e.target.setSelectionRange(e.target.value.length, e.target.value.length)}
+                onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                onBlur={finishText}
+                onKeyDown={(e) => {
+                  const mod = isMac ? e.metaKey : e.ctrlKey;
+                  const done = e.key === "Escape" || (e.key === "Enter" && !e.shiftKey) || (mod && e.key === "s");
+                  if (!done || e.nativeEvent.isComposing) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  e.currentTarget.blur();
+                }}
               />
-              {handles}
-              {reviewOpen && pendingSensitive.map((r, i) => (
-                <Rect key={`sensitive-${i}`} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
-                  fill="rgba(255, 204, 0, 0.35)" stroke="#ff9500" strokeWidth={2 / scale} />
-              ))}
-              {redactPreview.map((r, i) => (
-                <Rect key={i} x={r.x} y={r.y} width={r.w} height={r.h} listening={false}
-                  fill="rgba(10, 132, 255, 0.28)" stroke="#0a84ff" strokeWidth={1 / scale} />
-              ))}
-              {marquee && (
-                <Rect x={marquee.x} y={marquee.y} width={marquee.w} height={marquee.h} listening={false}
-                  stroke="#0a84ff" strokeWidth={1 / scale} dash={[4 / scale, 3 / scale]} />
-              )}
-            </Layer>
-          </Stage>
+            )}
+          </div>
         )}
       </div>
     </div>

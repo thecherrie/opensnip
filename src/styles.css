@@ -210,6 +210,20 @@ html, body, #root { margin: 0; height: 100%; }
   line-height: 0;
 }
 
+.editor-stage-wrap { position: relative; }
+.editor-text-input {
+  position: absolute;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 1px dashed var(--accent);
+  outline-offset: 2px;
+  background: transparent;
+  resize: none;
+  overflow: hidden;
+  white-space: pre;
+}
+
 /* Settings window */
 .settings {
   --muted: #6e6e73;
