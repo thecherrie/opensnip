@@ -241,6 +241,7 @@ html, body, #root { margin: 0; height: 100%; }
   -webkit-user-select: none;
 }
 .settings h1 { margin: 0 0 4px; font-size: 14px; }
+.settings-section { padding-top: 12px; border-top: 1px solid var(--border); }
 .settings-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .settings-hotkey,
 .settings-reset {

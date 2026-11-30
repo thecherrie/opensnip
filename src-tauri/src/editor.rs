@@ -78,7 +78,11 @@ pub fn open(app: &AppHandle, image: RgbaImage, monitor: RectI, scale: f64) -> Re
     let (mon_w, mon_h) = (monitor.width as f64 / scale, monitor.height as f64 / scale);
     let (win_w, win_h) = geometry::editor_window_size(img_w, img_h, scale, mon_w, mon_h);
 
-    let url = format!("index.html?view=editor&id={label}&w={img_w}&h={img_h}&scale={scale}");
+    // Read once per editor: changing the setting applies to the next screenshot.
+    let detect = u8::from(crate::settings::load(app).sensitive_detection);
+    let url = format!(
+        "index.html?view=editor&id={label}&w={img_w}&h={img_h}&scale={scale}&detect={detect}"
+    );
     let result = WebviewWindowBuilder::new(app, &label, WebviewUrl::App(url.into()))
         .title(format!("Screenshot — {img_w} × {img_h}"))
         .visible(false)

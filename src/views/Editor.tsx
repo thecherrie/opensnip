@@ -43,6 +43,9 @@ const imgH = Number(params.get("h"));
 /** Image pixels per point: 2 on a Retina capture. */
 const dpr = Number(params.get("scale")) || 1;
 
+/** Off when the user has turned sensitive info detection off in Settings. */
+const detectSensitive = params.get("detect") !== "0";
+
 /** Breathing room around the image, in CSS px (matches EDITOR_CHROME_W / 2). */
 const PAD = 24;
 /** Drags shorter than this many screen px are treated as clicks. */
@@ -122,7 +125,7 @@ export default function Editor() {
 
   // Names and addresses take longer than the rules, so they arrive later. The
   // review opens again for them, even if it was closed in the meantime.
-  const pii = usePii(ocr.state === "ready" ? ocr.lines : null, () => setReviewDismissed(false));
+  const pii = usePii(detectSensitive && ocr.state === "ready" ? ocr.lines : null, () => setReviewDismissed(false));
 
   const strokeWidth = SIZES[size].points * dpr;
   const selected = shapes.find((s) => s.id === selectedId) ?? null;
@@ -323,6 +326,7 @@ export default function Editor() {
    * so the count falls as items are redacted and a second click adds nothing.
    */
   const pendingSensitive = useMemo(() => {
+    if (!detectSensitive) return [];
     const blocks = shapes.filter((s) => s.kind === "redact") as Box[];
     const found = [...findSensitive(ocr.lines), ...pii.findings].map((f) => f.rect);
     return pendingBoxes(found, blocks, 2 * dpr, imgW, imgH);
@@ -640,10 +644,11 @@ export default function Editor() {
         onNewCapture={newCapture}
         onSave={() => output("editor_save")}
         mod={isMac ? "⌘" : "Ctrl+"}
+        showSensitive={detectSensitive}
         sensitiveCount={pendingSensitive.length}
         sensitiveReady={ocr.state === "ready"}
         piiState={pii.state}
-        checking={ocr.state === "loading" || pii.state === "running"}
+        checking={detectSensitive && (ocr.state === "loading" || pii.state === "running")}
         reviewOpen={reviewOpen}
         onToggleReview={() => setReviewDismissed(reviewOpen)}
       />

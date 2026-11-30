@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { formatHotkey, recordHotkey } from "../settings/hotkey";
 
 type Field = "hotkeyRegion" | "hotkeyFullscreen";
-type Settings = Record<Field, string>;
+type Settings = Record<Field, string> & { sensitiveDetection: boolean };
 interface SettingsView {
   settings: Settings;
   defaults: Settings;
@@ -55,6 +55,13 @@ export default function SettingsWindow() {
       await invoke("settings_set", { settings });
       setView((v) => v && { ...v, settings, hotkeysActive: true });
       setError("");
+    });
+  };
+
+  const setDetection = (enabled: boolean) => {
+    run(async () => {
+      await invoke("settings_set_detection", { enabled });
+      setView((v) => v && { ...v, settings: { ...v.settings, sensitiveDetection: enabled } });
     });
   };
 
@@ -123,11 +130,27 @@ export default function SettingsWindow() {
         disabled={isDefault && view.hotkeysActive}
         onClick={() => {
           setError("");
-          save(view.defaults);
+          // Only the shortcuts: the redaction switch stays as it is.
+          save({ ...view.defaults, sensitiveDetection: view.settings.sensitiveDetection });
         }}
       >
         Restore defaults
       </button>
+
+      <h1 className="settings-section">Redaction</h1>
+      <label className="settings-row">
+        <span>Detect sensitive info</span>
+        <input
+          type="checkbox"
+          role="switch"
+          aria-describedby="detection-hint"
+          checked={view.settings.sensitiveDetection}
+          onChange={(e) => setDetection(e.target.checked)}
+        />
+      </label>
+      <p className="settings-hint" id="detection-hint">
+        Suggests what to redact in new screenshots. You can always redact by hand.
+      </p>
     </main>
   );
 }

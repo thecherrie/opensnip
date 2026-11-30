@@ -26,6 +26,8 @@ pub enum HotkeyAction {
 pub struct Settings {
     pub hotkey_region: String,
     pub hotkey_fullscreen: String,
+    /// Look for sensitive info in new screenshots and offer to redact it.
+    pub sensitive_detection: bool,
 }
 
 impl Default for Settings {
@@ -35,6 +37,7 @@ impl Default for Settings {
             // Deliberately avoids Cmd+Shift+3/4/5 and PrintScreen.
             hotkey_region: "CommandOrControl+Shift+2".into(),
             hotkey_fullscreen: "CommandOrControl+Shift+1".into(),
+            sensitive_detection: true,
         }
     }
 }
@@ -159,7 +162,7 @@ pub fn open_window(app: &AppHandle) -> Result<(), String> {
     let url = WebviewUrl::App("index.html?view=settings".into());
     let window = WebviewWindowBuilder::new(app, WINDOW_LABEL, url)
         .title("OpenSnip Settings")
-        .inner_size(440.0, 240.0)
+        .inner_size(440.0, 340.0)
         .resizable(false)
         .maximizable(false)
         .center()
@@ -239,6 +242,21 @@ pub fn settings_set(
     Ok(())
 }
 
+/// Saved on its own, so a hotkey that can't be registered doesn't block it.
+#[tauri::command]
+pub fn settings_set_detection(
+    app: AppHandle,
+    window: WebviewWindow,
+    enabled: bool,
+) -> Result<(), String> {
+    ensure_settings(&window)?;
+    let settings = Settings {
+        sensitive_detection: enabled,
+        ..load(&app)
+    };
+    persist(&app, &settings).map_err(|e| format!("couldn't save settings: {e}"))
+}
+
 /// Turn hotkeys off while the user is recording a new one, then back on.
 #[tauri::command]
 pub fn settings_recording(
@@ -311,5 +329,7 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"hotkeyRegion":"Alt+Shift+S"}"#).unwrap();
         assert_eq!(s.hotkey_region, "Alt+Shift+S");
         assert_eq!(s.hotkey_fullscreen, Settings::default().hotkey_fullscreen);
+        // Settings saved before the switch existed keep detection on.
+        assert!(s.sensitive_detection);
     }
 }

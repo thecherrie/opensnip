@@ -111,6 +111,7 @@ pub fn run() {
             editor::editor_close,
             settings::settings_get,
             settings::settings_set,
+            settings::settings_set_detection,
             settings::settings_recording,
         ])
         .setup(|app| {
